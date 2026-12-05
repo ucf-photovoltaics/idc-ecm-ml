@@ -1,32 +1,34 @@
-"""Draw the report's figures from results/results.json.  Run with:  uv run python scripts/make_figures.py
+"""Draw the report's model figures.  Run with:  uv run python scripts/make_figures.py
 
 What this does, in plain words
 ------------------------------
-Reads ONLY results/results.json (nothing is recomputed here) and writes three PDF pictures
-into results/figures/:
+Reads ONLY results/results.json and results/analysis.json (nothing is recomputed here) and writes
+PDF pictures into results/figures/.  (The two data-exploration figures, pairplot.pdf and crops.pdf,
+are drawn by explore.py.)
 
-  training_curve.pdf   loss after every epoch on the training samples and on the check set,
-                       against the guess-the-average level.  Shows whether training works,
-                       and where it starts to memorise.
-  roc.pdf              ROC curves on the held-out file: how well each model separates short-lived
-                       from long-lived sensors.  Diagonal = coin flip; the closer to the top-left
-                       corner, the better.  The area under each curve (AUC) is in the legend.
-  parity.pdf           guessed vs. true log10 time to failure, one panel per model.  Dots on the
-                       diagonal are perfect guesses.
+  training_curve.pdf  loss after every epoch on the training samples and on the check set, against
+                      the guess-the-average level.  Shows whether training works and where it starts to memorise.
+  roc.pdf             how well each model separates short-lived from long-lived held-out sensors at every
+                      possible cut-off.  Diagonal = coin flip; top-left corner = perfect.  AUC in the legend.
+  confusion.pdf       the same question at ONE cut-off (the training median): how many held-out sensors
+                      each model put in the right box.
+  parity.pdf          guessed vs. true log10 time to failure, one panel per model.  Diagonal = perfect.
+  umap.pdf            the UMAP map from analyze.py, coloured by time to failure and by test voltage.
+  attribution.pdf     the attribution (occlusion) maps from analyze.py, one held-out sensor per row.
 
-Colours are the same everywhere: model = blue, dummy (negative control) = orange,
-positive control = aqua.
+Colours are the same everywhere (see plotstyle.py).
 """
 import json
-import math
 import os
 
-from miniplot import AQUA, AXIS, BLUE, INK2, ORANGE, Axes, Page
+import cv2
+import numpy as np
 
-RESULTS, OUT_DIR = "results/results.json", "results/figures"
-LOOK = {"model": ("model", BLUE, None), "dummy": ("dummy (negative control)", ORANGE, (4, 2.5)),
-        "positive_control": ("positive control", AQUA, None)}
-SHORT = {"model": "model", "dummy": "dummy", "positive_control": "positive control"}   # for narrow panel titles
+from plotstyle import (AXIS, DIVERGING, FULL_WIDTH, INK, INK2, MODEL_LOOK, SEQUENTIAL, VOLTAGE_COLORS,
+                       plt, save)
+
+RESULTS, ANALYSIS, OUT_DIR = "results/results.json", "results/analysis.json", "results/figures"
+ORDER = ("model", "dummy", "positive_control")
 
 
 def f2(v):
@@ -35,59 +37,164 @@ def f2(v):
 
 def training_curve(r, path):
     h = r["training"]
-    page = Page(340, 235)
-    top = max(1.6, max(h["train_loss"] + h["val_loss"]) * 1.3)      # head-room for the legend
-    ax = Axes(page, 48, 38, 280, 170, xlim=(0, h["epochs"]), ylim=(0, round(top, 1)), xlabel="epoch (passes over the training samples)",
-              ylabel="average squared mistake (1.0 = guess the average)", title="Training curve", xticks=[0, 10, 20, 30, 40, 50, 60][: h["epochs"] // 10 + 1])
-    ax.line([0, h["epochs"]], [h["dummy_val_loss"]] * 2, ORANGE, 1.5, (4, 2.5))
-    ax.label(1, h["dummy_val_loss"] - 0.1, "dummy: guess the average (check set)")
-    ax.vline(h["best_epoch"])
-    ax.label(h["best_epoch"] + 0.8, 0.04, f"best epoch ({h['best_epoch']})")
-    ax.line(h["epoch"], h["train_loss"], BLUE, 1.5, (4, 2.5))
-    ax.line(h["epoch"], h["val_loss"], BLUE, 1.5)
-    ax.legend([("check set (whole boards held back)", BLUE, "line"), ("training samples", BLUE, "dash")], corner="upper right")
-    page.save(path)
+    fig, ax = plt.subplots(figsize=(FULL_WIDTH * 0.62, 2.5))
+    ax.axhline(h["dummy_val_loss"], color=MODEL_LOOK["dummy"][1], ls="--", lw=1.5,
+               label="dummy on the check set (guess the average)")
+    ax.plot(h["epoch"], h["train_loss"], color=MODEL_LOOK["model"][1], ls=":", lw=1.8, label="model, training samples")
+    ax.plot(h["epoch"], h["val_loss"], color=MODEL_LOOK["model"][1], lw=2, label="model, check set (whole boards held back)")
+    ax.axvline(h["best_epoch"], color=AXIS, lw=1)
+    ax.annotate(f"kept: epoch {h['best_epoch']}", (h["best_epoch"], 0.03), xytext=(4, 0), textcoords="offset points",
+                fontsize=7, color=INK2, va="bottom")
+    ax.set(xlabel="epoch (passes over the training samples)", ylabel="mean squared error\n(1.0 = guess the average)",
+           xlim=(0, h["epochs"]), ylim=(0, 1.7 * max([h["dummy_val_loss"]] + h["train_loss"] + h["val_loss"])))
+    ax.set_title("Training curve", loc="left")
+    ax.legend(loc="upper right", frameon=True, facecolor="white", edgecolor="none", framealpha=1)
+    save(fig, path)
 
 
 def roc(r, path):
     t = r["test"]
-    page = Page(300, 285)
-    ax = Axes(page, 48, 38, 232, 232, xlim=(0, 1), ylim=(0, 1), xlabel="false-positive rate", ylabel="true-positive rate",
-              title="ROC on the held-out file: short-lived vs long-lived", xticks=[0, 0.25, 0.5, 0.75, 1], yticks=[0, 0.25, 0.5, 0.75, 1])
-    entries = []
-    for name in ("dummy", "positive_control", "model"):       # model last, so it is drawn on top
+    fig, ax = plt.subplots(figsize=(FULL_WIDTH * 0.48, FULL_WIDTH * 0.46))
+    ax.plot([0, 1], [0, 1], color=AXIS, lw=0.8)
+    for name in ("dummy", "positive_control", "model"):                    # model last = on top
         m = t["models"][name]
-        label, color, dash = LOOK[name]
-        ax.line(m["roc"]["fpr"], m["roc"]["tpr"], color, 1.5, dash)
-        entries.append((f"{label}  AUC {f2(m['metrics']['auc'])}", color, "dash" if dash else "line"))
-    ax.legend(entries[::-1], corner="lower right")
-    page.save(path)
+        label, color, ls, _ = MODEL_LOOK[name]
+        ax.plot(m["roc"]["fpr"], m["roc"]["tpr"], color=color, ls=ls, lw=2,
+                label=f"{label}: AUC {f2(m['metrics']['auc'])}")
+    ax.set(xlabel="false-positive rate (long-lived called short)", ylabel="true-positive rate (short-lived caught)",
+           xlim=(0, 1), ylim=(0, 1.01), aspect="equal")
+    ax.set_title("ROC, held-out sensors", loc="left")
+    handles, labels = ax.get_legend_handles_labels()
+    ax.legend(handles[::-1], labels[::-1], loc="upper left", bbox_to_anchor=(0, -0.2), fontsize=7)
+    save(fig, path)
+
+
+def confusion(r, path):
+    t = r["test"]
+    fig, axes = plt.subplots(1, 3, figsize=(FULL_WIDTH, 2.35), gridspec_kw={"wspace": 0.45})
+    names = ("short-lived", "long-lived")
+    top = max(max(max(row) for row in t["models"][k]["metrics"]["confusion"]) for k in ORDER)
+    for ax, name in zip(axes, ORDER):
+        m = t["models"][name]["metrics"]
+        table = np.array(m["confusion"])
+        ax.imshow(table, cmap=SEQUENTIAL, vmin=0, vmax=top)
+        for i in range(2):
+            for j in range(2):
+                dark = table[i, j] > 0.55 * top
+                ax.text(j, i, str(table[i, j]), ha="center", va="center", fontsize=10,
+                        color="white" if dark else INK)
+        ax.set_xticks([0, 1], [f"guessed\n{n}" for n in names])
+        ax.set_yticks([0, 1], [f"truly\n{n}" for n in names] if name == "model" else ["", ""])
+        ax.tick_params(length=0)
+        ax.grid(False)
+        for side in ax.spines.values():
+            side.set_visible(False)
+        ax.set_title(f"{MODEL_LOOK[name][0].split(' (')[0]}\nbalanced accuracy {f2(m['balanced_accuracy'])}",
+                     fontsize=8, loc="left")
+    fig.suptitle(f"Held-out sensors sorted at the training median ({10 ** t['threshold_log10_ms'] / 1000:.0f} s)",
+                 x=0.02, ha="left", y=1.08, fontsize=9)
+    save(fig, path)
 
 
 def parity(r, path):
     t = r["test"]
-    values = t["y_true"] + [v for model in t["models"].values() for v in model["y_pred"]]
-    lo, hi = math.floor(min(values) * 2) / 2, math.ceil(max(values) * 2) / 2     # round outwards to halves
-    page = Page(468, 178)
-    panel, gap, left = 118, 32, 40
-    for i, name in enumerate(("model", "dummy", "positive_control")):
+    values = t["y_true"] + [v for k in ORDER for v in t["models"][k]["y_pred"]]
+    lo, hi = np.floor(min(values) * 2) / 2, np.ceil(max(values) * 2) / 2
+    fig, axes = plt.subplots(1, 3, figsize=(FULL_WIDTH, 2.4), sharey=True, gridspec_kw={"wspace": 0.12})
+    for ax, name in zip(axes, ORDER):
         m = t["models"][name]
-        label, color = SHORT[name], LOOK[name][1]
-        ax = Axes(page, left + i * (panel + gap), 38, panel, panel, xlim=(lo, hi), ylim=(lo, hi),
-                  xlabel="true log10(time to failure, ms)", ylabel="guessed log10(ms)" if i == 0 else "",
-                  title=f"{label}:  R^2 {f2(m['metrics']['r2'])}", xticks=[4, 5, 6], yticks=[4, 5, 6])
-        ax.line([lo, hi], [lo, hi], AXIS, 0.75)              # the "perfect guess" diagonal
-        ax.scatter(t["y_true"], m["y_pred"], color)
-    page.save(path)
+        label, color, _, marker = MODEL_LOOK[name]
+        ax.plot([lo, hi], [lo, hi], color=AXIS, lw=0.8)
+        ax.scatter(t["y_true"], m["y_pred"], s=20, color=color, marker=marker, edgecolor="white", linewidth=0.5)
+        ax.set(xlim=(lo, hi), ylim=(lo, hi), aspect="equal", xlabel="true log10(time to failure, ms)")
+        ax.set_title(f"{label.split(' (')[0]}: $R^2$ {f2(m['metrics']['r2'])}", loc="left", fontsize=8)
+    axes[0].set_ylabel("guessed log10(ms)")
+    save(fig, path)
+
+
+def umap_figure(a, path):
+    pts = a["umap"]["points"]
+    x, y, log_ttf = np.array(pts["x"]), np.array(pts["y"]), np.array(pts["log_ttf"])
+    held = np.array(pts["split"]) == "held-out"
+    volts = np.array([np.nan if v is None else v for v in pts["voltage_v"]], float)
+    fig, axes = plt.subplots(1, 2, figsize=(FULL_WIDTH, 3.0), gridspec_kw={"wspace": 0.42})
+    # Left: time to failure (one colour, light = short, dark = long); held-out drawn larger with a dark ring.
+    ax = axes[0]
+    ax.scatter(x[~held], y[~held], c=log_ttf[~held], cmap=SEQUENTIAL, s=14, edgecolor="white", linewidth=0.4,
+               vmin=log_ttf.min(), vmax=log_ttf.max(), label="training")
+    sc = ax.scatter(x[held], y[held], c=log_ttf[held], cmap=SEQUENTIAL, s=30, marker="D", edgecolor=INK, linewidth=0.7,
+                    vmin=log_ttf.min(), vmax=log_ttf.max(), label="held-out")
+    bar = fig.colorbar(sc, ax=ax, fraction=0.05, pad=0.02)
+    bar.set_label("log10 time to failure (ms)", fontsize=7.5)
+    bar.outline.set_visible(False)
+    ax.set_title("coloured by time to failure", loc="left", fontsize=8)
+    leg = ax.legend(loc="best", fontsize=7, markerscale=0.9)
+    for handle in leg.legend_handles:
+        handle.set_facecolor(AXIS)
+    # Right: test voltage (not a model input).
+    ax = axes[1]
+    for v, color in VOLTAGE_COLORS.items():
+        for mask, size, marker, edge in ((~held, 14, "o", "white"), (held, 30, "D", INK)):
+            pick = mask & (volts == v)
+            ax.scatter(x[pick], y[pick], s=size, marker=marker, color=color, edgecolor=edge, linewidth=0.5,
+                       label=f"{v:.0f} V" if marker == "o" else None)
+    ax.set_title("coloured by test voltage (not a model input)", loc="left", fontsize=8)
+    ax.legend(loc="best", fontsize=7)
+    for ax in axes:
+        ax.set_xticks([]), ax.set_yticks([])
+        ax.set(xlabel="UMAP 1", ylabel="UMAP 2" if ax is axes[0] else "")
+    fig.suptitle(f"UMAP of the model's internal values ({a['umap']['n_features']} per sensor); "
+                 "dots = training, diamonds = held-out sensors", x=0.02, ha="left", y=1.02, fontsize=9)
+    save(fig, path)
+
+
+def attribution_figure(a, path):
+    """Columns = the held-out examples (each as wide as its shape needs); rows = pristine, exposed, effect."""
+    ex = a["attribution"]["examples"]
+    limit = max(1e-6, max(float(np.abs(np.array(e["map"])).max()) for e in ex))
+    # Column widths follow each picture's shape, with a floor so the labels of thin sensors (U3, U4) fit.
+    aspect = [max(0.62, np.array(e["exposed"]).shape[1] / np.array(e["exposed"]).shape[0]) for e in ex]
+    fig, axes = plt.subplots(3, len(ex), figsize=(FULL_WIDTH, FULL_WIDTH * 3 / sum(aspect) * 0.86 + 1.0),
+                             gridspec_kw={"width_ratios": aspect, "hspace": 0.12, "wspace": 0.06})
+    axes = axes.reshape(3, len(ex))
+    for col, e in zip(axes.T, ex):
+        pristine, exposed = np.array(e["pristine"], np.uint8), np.array(e["exposed"], np.uint8)
+        # The map lives on the square model input; stretching it back to the picture's shape undoes the squeeze.
+        effect = cv2.resize(np.array(e["map"], np.float32), exposed.shape[::-1], interpolation=cv2.INTER_LINEAR)
+        col[0].imshow(pristine, cmap="gray", vmin=0, vmax=255, aspect="equal", interpolation="antialiased")
+        col[1].imshow(exposed, cmap="gray", vmin=0, vmax=255, aspect="equal", interpolation="antialiased")
+        col[2].imshow(exposed, cmap="gray", vmin=0, vmax=255, aspect="equal", interpolation="antialiased")
+        im = col[2].imshow(effect, cmap=DIVERGING, vmin=-limit, vmax=limit, alpha=0.7, aspect="equal")
+        col[0].set_title(f"{e['sensor']}\n{e['board']}", fontsize=7)
+        col[2].set_xlabel(f"true {10 ** e['y_true'] / 1000:.0f} s\nguess {10 ** e['y_pred'] / 1000:.0f} s",
+                          fontsize=7, color=INK2, labelpad=2)
+        for ax in col:
+            ax.set_xticks([]), ax.set_yticks([]), ax.grid(False)
+            for side in ax.spines.values():
+                side.set_visible(True), side.set_color(AXIS), side.set_linewidth(0.5)
+    for ax, name in zip(axes[:, 0], ("pristine template", "exposed", "effect on\nthe guess")):
+        ax.set_ylabel(name, fontsize=7.5)
+    bar = fig.colorbar(im, ax=axes.ravel().tolist(), fraction=0.035, pad=0.09, orientation="horizontal", aspect=45)
+    bar.set_label("change in guessed log10(ms) caused by this region:  red = shortens the predicted life, "
+                  "blue = lengthens it, grey = ignored", fontsize=7)
+    bar.outline.set_visible(False)
+    fig.suptitle(f"Attribution (occlusion) on held-out sensors: each {a['attribution']['patch']}x{a['attribution']['patch']}"
+                 f" square of the {a['attribution']['pixels']}x{a['attribution']['pixels']} model input is swapped for the"
+                 " pristine square", x=0.02, ha="left", y=1.0, fontsize=9)
+    save(fig, path)
 
 
 def main():
     with open(RESULTS) as fh:
         results = json.load(fh)
+    with open(ANALYSIS) as fh:
+        analysis = json.load(fh)
     os.makedirs(OUT_DIR, exist_ok=True)
-    for name, draw in (("training_curve", training_curve), ("roc", roc), ("parity", parity)):
+    for name, draw in (("training_curve", training_curve), ("roc", roc), ("confusion", confusion),
+                       ("parity", parity)):
         draw(results, f"{OUT_DIR}/{name}.pdf")
-        print(f"wrote {OUT_DIR}/{name}.pdf")
+    umap_figure(analysis, f"{OUT_DIR}/umap.pdf")
+    attribution_figure(analysis, f"{OUT_DIR}/attribution.pdf")
 
 
 if __name__ == "__main__":

@@ -1,143 +1,287 @@
-% Model & Report, Part I.  Built by `just` (see the Makefile).  Numbers come from build/report/numbers.tex,
-% which scripts/make_report.py writes from results/results.json.  Do not type results into this file.
+% Final report (Model & Report, Part II).  Built by `just` (see the Makefile).
+% Every number comes from build/report/numbers.tex, which scripts/make_report.py writes from results/*.json.
+% Do not type results into this file: use the macros (list at the top of build/report/numbers.tex after a build).
+% Boxes made with \towrite{...} are the parts still to be written; `just check` lists any that are left.
 \documentclass[11pt]{article}
 \usepackage[margin=1in]{geometry}
 \usepackage{graphicx}
 \usepackage{booktabs}
+\usepackage{amsmath}
 \graphicspath{{results/figures/}}
 \input{build/report/numbers.tex}
 
 \newcommand{\reportauthor}{Janice Yeung}   % change here if needed
+\newcommand{\towrite}[1]{\par\medskip\noindent\fbox{\parbox{\dimexpr\linewidth-2\fboxsep-2\fboxrule}{\small
+  \textbf{To write:} #1}}\par\medskip}
 \setlength{\parindent}{0pt}
 \setlength{\parskip}{0.6em}
 
-\title{Time to failure of IDC sensors from before/after pictures\\[0.3em]
-       \large EMA 5937 --- Model \& Report, Part I (pipeline milestone)}
+\title{Predicting the time to failure of interdigitated sensors\\from before-and-after pictures\\[0.3em]
+       \large EMA 5937 Research Project --- Final Report}
 \author{\reportauthor}
 \date{}
 
 \begin{document}
 \maketitle
 
-\section{What this report is}
+\begin{abstract}
+\towrite{4--6 sentences.  (1) The problem: electrochemical migration makes sensors fail, and failure times
+spread over orders of magnitude.  (2) The data: \NAll\ sensors on \NBoardsAll\ boards, pristine and exposed pictures,
+measured time to failure.  (3) What you built (the model, one line).  (4) The held-out result next to both controls,
+e.g.\ AUC \AucModel\ \AucIntModel\ for the model vs.\ \AucDummy\ for the dummy and \AucPos\ for the positive control.
+(5) The main caveat or take-away.  Use the macros, never typed numbers.}
+\end{abstract}
 
-This milestone checks that the whole chain works: database $\rightarrow$ pictures $\rightarrow$ model
-$\rightarrow$ held-out scores $\rightarrow$ figures $\rightarrow$ this report, all from one command (\texttt{just}).
-The model is a deliberately simple baseline; making it good is Part II.  The main result is therefore
-the \emph{structure} of the evaluation: a held-out score shown next to a negative control (a dummy
-that cannot learn) and a positive control (a ``model'' that is given the answer).
+% ---------------------------------------------------------------------------------------------
+\section{Introduction}
 
-\section{Data and split}
+\towrite{About one page.  Suggested order: (a) why electrochemical migration (ECM) matters for electronics
+reliability and what the IDC test measures; (b) why the time to failure is hard to predict (it spans
+orders of magnitude and depends on voltage, contamination, surface finish); (c) what pictures could add
+(dendrites and residues are visible) and what has been done before (cite); (d) the question of this project in one
+sentence and how it is evaluated (held-out boards, dummy and positive control); (e) a road map of the report.}
 
-One sample is one sensor (U1--U4) on one board with a measured time to failure.  Its input is two
-grey-scale pictures of the sensor, pristine and exposed, each shrunk to \Pixels$\times$\Pixels\ pixels
-(from the tensors built at scale \Scale), plus which sensor it is.  The quantity to predict is
-$\log_{10}$ of the time to failure in milliseconds.
+% ---------------------------------------------------------------------------------------------
+\section{Methods}
 
-All sensors of a board go to the same side of the split, so the model is never tested on a board it
-has seen.  The training file has \NTrainFile\ sensors from \NBoardsTrain\ boards.  Of these,
-cross-validation fold \ValFold\ (\NCheck\ sensors, whole boards) is the \emph{check set} used to watch training, and
-the other \NLearned\ sensors are learned from.  The \emph{held-out test set} is a separate file of
-\NTest\ sensors from \NBoardsTest\ boards (\PerSensor); the number of boards shared with training
-is \NBoardsShared.  The test file is opened only by the scoring step, after training has finished.
+\subsection{Data and database}
 
-\section{Model and training}
+Each board carries four sensors (U1--U4); the board type (1, 4, 7 or 10, the middle number of the board ID) does not
+change the sensor layout.  A sensor was biased (3 or 5\,V) while immersed in deionised (DI) water or in a weak organic acid
+(adipic or succinic, several concentrations), and the logging program stopped the run when the sensor failed; that stop time is
+the \emph{time to failure} and the quantity to predict.  Whole-board microscope scans exist before testing (one pristine
+template per board type) and after testing (the newest scan of each board is used).  All raw files are loaded into one DuckDB
+database (one row per board, sensor, test, curve file and scan, with SHA-256 fingerprints), which is rebuilt from the raw
+files by the pipeline described in the Reproducibility section.
 
-The model is a shallow neural network written in numpy: \Pixels$\times$\Pixels$\times$2 picture
-values and a one-hot sensor label go in, one hidden layer of \Hidden\ units follows, and one number
-(the guessed $\log_{10}$ time) comes out (\NWeights\ weights in total).  It is trained with Adam (learning rate
-\LearningRate, weight decay \WeightDecay, batches of \Batch) for \Epochs\ epochs (\NSteps\ steps), and the weights
-from the epoch with the lowest check-set loss are kept (epoch \BestEpoch).
+\towrite{Add the materials details a reader needs: substrate and trace finish, comb gap, how the liquid is held,
+the failure criterion (current threshold?), scanner and resolution.  Keep it short; cite the setup if published.}
 
-Figure~\ref{fig:train} shows the loss on the training samples and on the check set.  A value of 1 means
-no better than always guessing the average.  A training loss that keeps falling while the check-set loss
-stalls or rises means the model is starting to memorise rather than learn, which is why the best epoch is chosen on
-the check set.  Here the check-set loss at the best epoch is \BestValLoss, against \DummyValLoss\ for the dummy,
-and the training loss at the last epoch is \FinalTrainLoss.
+\subsection{Samples, label and split}
 
-\begin{figure}[htbp]
+One sample is one sensor with a measured time to failure: a two-layer grey-scale picture (layer 0 = the pristine template
+cut to that sensor, layer 1 = the exposed sensor), cut with a fixed size and margin per sensor after levelling the scan
+(Fig.~\ref{fig:crops}).  The label is $y = \log_{10}(t_\mathrm{fail}/\mathrm{ms})$; the logarithm makes a factor-of-two
+mistake count the same at 10\,s as at 1\,h.
+
+All sensors of a board go to the same side of every split, because they share a scan, a liquid and a test day.  Boards
+are shuffled with a fixed seed (\Seed) within each board type.  The \emph{held-out test set} has \NTest\ sensors from
+\NBoardsTest\ boards (\PerSensor) and is opened only by the scoring step, after training.  The training file has
+\NTrainFile\ sensors from \NBoardsTrain\ boards in five cross-validation folds; fold \ValFold\ (\NCheck\ sensors, whole
+boards) is the \emph{check set} used to stop training, and the other \NLearned\ sensors are learned from.  Boards shared
+between training and test: \NBoardsShared.
+
+\subsection{Model}
+
+The model is a shallow neural network: both pictures are shrunk to \Pixels$\times$\Pixels\ pixels and flattened, a one-hot
+sensor label (U1--U4) is appended, and every input is standardised with training statistics.  One hidden layer of \Hidden\
+ReLU units feeds one linear output ($\hat y$), \NWeights\ weights in total (a standard shallow network~\cite{prince2023}), trained on the mean squared error with
+Adam~\cite{kingma2015} (learning rate \LearningRate, weight decay \WeightDecay, batches of \Batch) for \Epochs\ epochs
+(\NSteps\ steps).  The weights from the epoch with the lowest check-set loss are kept (early stopping).
+
+\towrite{If you replace the baseline (e.g.\ DINOv3~\cite{simeoni2025} features with a small regression head), describe the
+final model here: input size and colour, which layers are frozen, the head, the loss, how settings were chosen (check set or
+cross-validation, never the test set), and why this model fits a data set of this size.  Keep the baseline as a sentence:
+it is the comparison that shows what the bigger model adds.}
+
+\subsection{Controls}
+
+\textbf{Negative control (dummy).}  Ignores the pictures and always predicts the mean training $y$.  It cannot learn, so
+its AUC is exactly 0.5 and its $R^2$ at most 0; a model that does not beat it has learned nothing.
+
+\textbf{Positive control.}  Deliberately leaks the answer: the last time stamp of a sensor's current-versus-time log
+\emph{is} the time to failure, so a straight line fitted to it on the training samples should predict almost perfectly.  It
+is not a usable model (that log only ends when the sensor fails); it shows that the loading, ordering and scoring code can
+recognise a model that has the signal.  Only \NWithCurrent\ of the \NTest\ test sensors have a current log; the others get
+the training mean, so the positive control is also scored on just those sensors (Table~\ref{tab:subset}).
+
+\subsection{Metrics}
+
+On the held-out set we report $R^2$ (1 = perfect, 0 = no better than the test mean), the mean absolute error (MAE) in
+$\log_{10}$\,ms and the ``typical miss'' $10^{\mathrm{MAE}}$, Spearman's rank correlation, and the area under the ROC curve
+(AUC) for separating \emph{short-lived} sensors (below the training median of \ThresholdSeconds\,s) from long-lived ones
+(0.5 = coin flip).  The confusion matrix and balanced accuracy use the same median as a single cut-off.  The 95\% intervals
+re-draw whole held-out boards \NBoot\ times (board bootstrap), because sensors on one board are not independent.
+
+\subsection{Data exploration and model interpretation}
+
+\textbf{Pair plot.}  For the \NExplore\ training sensors only, $y$ is plotted against the test voltage, the acid
+concentration, and two rule-based picture numbers computed on \ExplorePixels$\times$\ExplorePixels\ copies of the same pictures
+the model sees: the share of pixels where exposed and pristine differ by more than \ChangeLevel\ (on a 0--1 grey scale) and the
+mean darkening (pristine minus exposed).  Associations are summarised with Spearman's $\rho$.
+
+\textbf{UMAP.}  The values the model computes just before its output (\UmapFeatures; \UmapNFeatures\ non-constant numbers per
+sample) for all \NUmap\ training and test sensors are standardised with training statistics and projected to two dimensions
+with UMAP~\cite{mcinnes2018} (\UmapNeighbours\ neighbours, minimum distance \UmapMinDist, fixed seed).  UMAP does not see $y$
+or the test conditions; colouring the map by them shows what the model's internal representation is organised by.
+
+\textbf{Attribution maps.}  For \NAttribution\ held-out sensors, each \Patch$\times$\Patch\ square of the exposed layer of the
+model input (moved in steps of \PatchStep\ pixels) is replaced by the same square of the pristine layer, and the change in
+$\hat y$ is recorded (occlusion sensitivity~\cite{zeiler2014}).  The map shows $\hat y_\text{as is} - \hat y_\text{square cleaned}$:
+negative where the exposed appearance shortened the predicted life.  Like SHAP values~\cite{lundberg2017} this is a
+model-agnostic, per-sample attribution, but it removes one region at a time instead of averaging over all combinations, so
+it is cheap enough for image inputs and misses interactions between regions.
+
+% ---------------------------------------------------------------------------------------------
+\section{Results}
+
+\subsection{What the data look like}
+
+Figure~\ref{fig:crops} shows the input for each sensor geometry.  In the \NExplore\ training sensors (\NDI\ in DI water,
+\NAdipic\ in adipic and \NSuccinic\ in succinic acid), the rank correlation of $y$ with the test voltage is \RhoVoltage, with
+the acid concentration \RhoAcid, with the changed-pixel share \RhoChanged\ and with the darkening \RhoDarkening\
+(Fig.~\ref{fig:pairplot}).  The median time to failure is \MedianThreeV\,s at 3\,V and \MedianFiveV\,s at 5\,V, and
+\MedianDI\,s in DI water, \MedianAdipic\,s in adipic and \MedianSuccinic\,s in succinic acid.
+
+\begin{figure}[tbp]
+\centering
+\includegraphics[width=\linewidth]{crops.pdf}
+\caption{Model input.  For each sensor, the pristine template and the exposed picture of the shortest- and longest-lived
+training sensor (grey scale, shown at the sensor's true aspect ratio; the model receives squeezed square copies).}
+\label{fig:crops}
+\end{figure}
+
+\begin{figure}[tbp]
+\centering
+\includegraphics[width=\linewidth]{pairplot.pdf}
+\caption{Pair plot of the training sensors.  Voltage and acid concentration describe how a sensor was tested and are
+\emph{not} model inputs; the changed-pixel share and the darkening are simple rule-based numbers from the model's own input
+pictures.  Colour: liquid.}
+\label{fig:pairplot}
+\end{figure}
+
+\subsection{Training}
+
+Figure~\ref{fig:train} shows the loss on the learned-from samples and on the check set, in standardised units (1.0 = always
+predicting the mean).  The check-set loss was lowest at epoch \BestEpoch\ (\BestValLoss, against \DummyValLoss\ for the dummy);
+the training loss kept falling to \FinalTrainLoss\ by the last epoch, so later epochs fit the training boards more than they
+generalise to new boards.
+
+\begin{figure}[tbp]
 \centering
 \includegraphics{training_curve.pdf}
-\caption{Training curve.  Dashed orange line: the dummy on the same check set.}
+\caption{Training curve.  Solid: check set (whole boards held back from training); dotted: training samples; dashed: the
+dummy on the check set.  The weights from the marked epoch are kept.}
 \label{fig:train}
 \end{figure}
 
-\section{Controls}
+\subsection{Held-out performance}
 
-\textbf{Negative control (dummy).}  Ignores the pictures and always guesses the average
-$\log_{10}$ time of the training set.  It cannot learn, so its AUC must be exactly 0.5 and its $R^2$ at or below 0.
-A model that does not beat this has learned nothing.
+Table~\ref{tab:main} gives the held-out scores of the model next to both controls.  \NShort\ of the \NTest\ test sensors
+lie below the training median.  \AucVerdict\  Figures~\ref{fig:roc}--\ref{fig:parity} show the ROC curves, the confusion
+matrices at the median cut-off, and predicted against true $y$.
 
-\textbf{Positive control.}  Cheats on purpose.  The last time stamp of a sensor's current-versus-time curve
-\emph{is} the time to failure (a label leak recorded in the ETL notes), so a straight line through it,
-fitted on the training samples, should predict almost perfectly.  It is not a usable model, because the
-current curve is only known once the sensor has failed.  Its job is to show that the loading, ordering and
-scoring code can detect a model that has the signal.  Only \NWithCurrent\ of the \NTest\ test sensors
-have a current file; the rest get the training average, which limits its overall score.  Table~\ref{tab:subset}
-therefore also scores all three on just the sensors that have a current file.
-
-\section{Held-out results}
-
-Scores on the held-out test set (\NTest\ sensors).  $R^2$ is 1 for perfect guesses and 0 for always guessing the
-test-set average.  ``Typical miss'' is $10^{\mathrm{MAE}}$: a value of 2$\times$ means the guess is usually within a factor
-of two of the true time.  AUC asks whether the guess separates short-lived sensors (below the training median of
-\ThresholdSeconds\ s; \NShort\ of the \NTest\ test sensors) from long-lived ones; 0.5 is a coin flip.  The 95\% intervals
-re-draw whole boards \NBoot\ times, because sensors on one board are not independent.
-
-\begin{table}[htbp]
+\begin{table}[tbp]
 \centering
 \small
+\setlength{\tabcolsep}{4pt}
 \metricstable
-\caption{Held-out test scores (all \NTest\ sensors).}
+\caption{Held-out test scores (\NTest\ sensors, \NBoardsTest\ boards).  Typical miss $=10^{\mathrm{MAE}}$; bal.\ acc.\ =
+balanced accuracy at the training-median cut-off; intervals from \NBoot\ board-bootstrap draws.}
 \label{tab:main}
 \end{table}
 
-\AucVerdict
-
-\begin{table}[htbp]
+\begin{table}[tbp]
 \centering
 \small
 \subsettable
-\caption{The same scores on only the \NWithCurrent\ test sensors that have a current file.}
+\caption{The same scores on only the \NWithCurrent\ test sensors that have a current log (where the positive control
+can use its leak).}
 \label{tab:subset}
 \end{table}
 
-\begin{figure}[htbp]
+\begin{figure}[tbp]
 \centering
 \includegraphics{roc.pdf}
-\caption{ROC curves on the held-out test set.  The dummy lies on the diagonal.}
+\caption{ROC curves on the held-out set for short-lived (below \ThresholdSeconds\,s) versus long-lived sensors.  The dummy
+lies on the diagonal.}
 \label{fig:roc}
 \end{figure}
 
-\begin{figure}[htbp]
+\begin{figure}[tbp]
 \centering
-\includegraphics{parity.pdf}
-\caption{Guessed versus true $\log_{10}$ time to failure on the held-out test set.  The grey line is a perfect guess.
-Flat rows of dots are samples where the guess is the training average (always for the dummy; for the positive
-control, sensors without a current file).}
+\includegraphics[width=\linewidth]{confusion.pdf}
+\caption{Confusion matrices on the held-out set at the training-median cut-off.  Rows: true class; columns: predicted class.}
+\label{fig:confusion}
+\end{figure}
+
+\begin{figure}[tbp]
+\centering
+\includegraphics[width=\linewidth]{parity.pdf}
+\caption{Predicted versus true $\log_{10}$ time to failure on the held-out set; the grey line is a perfect prediction.  Rows of
+dots at one height are sensors given the training mean (always for the dummy; for the positive control, sensors without a
+current log).}
 \label{fig:parity}
 \end{figure}
 
-\section{What this does and does not show}
+\subsection{What the model uses}
 
+Figure~\ref{fig:umap} shows the UMAP of the model's internal values, coloured by $y$ (left) and by the test voltage (right),
+which the model never receives.  Figure~\ref{fig:attribution} shows attribution maps for \NAttribution\ held-out sensors that
+span the range of failure times.
+
+\begin{figure}[tbp]
+\centering
+\includegraphics[width=\linewidth]{umap.pdf}
+\caption{UMAP of the model's internal values for all training (dots) and held-out (diamonds) sensors.}
+\label{fig:umap}
+\end{figure}
+
+\begin{figure}[tbp]
+\centering
+\includegraphics[width=\linewidth]{attribution.pdf}
+\caption{Attribution (occlusion) maps.  Top: pristine template; middle: exposed sensor; bottom: change in the predicted
+$\log_{10}$ time when each square of the exposed picture is replaced by the pristine square (red: the exposed appearance
+there shortened the predicted life; blue: lengthened it).  One colour scale for all four.}
+\label{fig:attribution}
+\end{figure}
+
+% ---------------------------------------------------------------------------------------------
+\section{Discussion}
+
+\towrite{1--2 pages.  Questions worth answering, each with the figure or number that answers it:
 \begin{itemize}
-\item The chain runs end to end, and changing the data changes the figures and tables: the Makefile
-      rebuilds the database, the tensors, the model, the scores, the figures and this report in that order.
-\item The controls are checked by \texttt{just check}: the dummy must score AUC 0.5 and $R^2$ at or below 0, and the positive
-      control must reproduce the truth on the sensors that have a current file.  In this run the dummy scores AUC \AucDummy\ and
-      $R^2$ \RsqDummy, and the positive control scores $R^2$ \RsqSubPos\ and AUC \AucSubPos\ on those sensors.
-\item The test set is small (\NBoardsTest\ boards), so the intervals are wide and the model's score
-      should be read as ``consistent with'' rather than ``shown to be''.  Also, \NShort\ of the \NTest\ test sensors lie below the
-      training median; a share far from one half means the test boards differ from the training boards, which
-      lowers $R^2$ even when the ranking (AUC) is reasonable.
-\item The pictures may carry information about the test conditions or the scan batch (for example the applied
-      voltage, which is not an input) rather than about degradation.  Part II should check what the model is
-      actually using.
-\end{itemize}
+\item \emph{Does the model beat the dummy, and is the gap larger than the uncertainty?}  Compare Table~\ref{tab:main} and the
+      intervals; say what an AUC of \AucModel\ means in practice (Fig.~\ref{fig:confusion}).
+\item \emph{Is the model reading degradation or test conditions?}  \VoltageNote\  Does the UMAP group by voltage
+      (Fig.~\ref{fig:umap})?
+\item \emph{Cause and effect in time.}  The exposed scan is taken \emph{after} failure.  \ChangeNote\  Is the model
+      predicting, or reading how long the sensor sat in the liquid?  What data would make it a true early-warning model
+      (time-lapse pictures before failure from the rebuilt rig)?
+\item \emph{Attribution maps.}  Are the red/blue regions on the comb gaps where dendrites grow, or on labels, edges and
+      background (Fig.~\ref{fig:attribution})?  The pristine layer is a template from another board, so part of any
+      difference is board-to-board variation.
+\item \emph{Limits.}  \NBoardsTest\ test boards; grey scale; \Pixels$\times$\Pixels\ squeezed input; single check fold;
+      the label is when the logger stopped.
+\end{itemize}}
 
-\section{Next steps (Part II)}
+\section{Conclusion}
 
-\emph{To be written for Part II:} the model choice (for example DINOv3 or U-Net), what changes in the data, how the
-score is optimised (on the check set or by cross-validation, never on the test set), and the discussion of results.
+\towrite{One paragraph: what was built, the held-out result next to the controls, the main caveat, and the next step
+(e.g.\ DINOv3 features or segmentation of dendrites on time-lapse pictures).}
+
+% ---------------------------------------------------------------------------------------------
+\section*{Reproducibility}
+
+Everything in this report is produced by one command, \texttt{just}, from the raw files in the repository: \texttt{just}
+builds the container (Containerfile, pinned packages in \texttt{uv.lock}) and runs \texttt{make}, which rebuilds only what
+changed along the chain: raw files $\rightarrow$ DuckDB database $\rightarrow$ tensors (safetensors files)
+$\rightarrow$ trained model $\rightarrow$ result files (\texttt{results/*.json}) $\rightarrow$ figures and number macros
+$\rightarrow$ this PDF.  No number or figure in the report is typed in by hand.
+\texttt{just check} verifies the split, both controls, the figures and that the report matches the result files.
+
+% ---------------------------------------------------------------------------------------------
+\begin{thebibliography}{9}\small
+\bibitem{kingma2015} D.~P. Kingma and J.~Ba, ``Adam: A method for stochastic optimization,'' in \emph{Proc.\ ICLR}, 2015.
+  arXiv:1412.6980.
+\bibitem{lundberg2017} S.~M. Lundberg and S.-I. Lee, ``A unified approach to interpreting model predictions,'' in
+  \emph{Advances in Neural Information Processing Systems 30}, 2017.
+\bibitem{mcinnes2018} L.~McInnes, J.~Healy, and J.~Melville, ``UMAP: Uniform manifold approximation and projection for
+  dimension reduction,'' arXiv:1802.03426, 2018.
+\bibitem{prince2023} S.~J.~D. Prince, \emph{Understanding Deep Learning}. MIT Press, 2023.
+\bibitem{simeoni2025} O.~Sim\'eoni \emph{et al.}, ``DINOv3,'' arXiv:2508.10104, 2025.
+\bibitem{zeiler2014} M.~D. Zeiler and R.~Fergus, ``Visualizing and understanding convolutional networks,'' in
+  \emph{Proc.\ ECCV}, 2014.
+\end{thebibliography}
 
 \end{document}

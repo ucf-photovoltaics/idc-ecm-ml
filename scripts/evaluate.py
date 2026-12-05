@@ -21,6 +21,9 @@ Numbers reported for each (all on the held-out file):
   R2, MAE, RMSE, Spearman   how close the guesses are (log10 ms; see metrics.py)
   AUC                       can the guess tell short-lived sensors (below the training MEDIAN
                             time to failure) from long-lived ones?  0.5 = coin flip.
+  confusion, accuracy       the same question with one cut-off: a guess below the training median
+                            means "predicted short-lived".  Balanced accuracy averages the share of
+                            short-lived and of long-lived sensors called correctly (0.5 = coin flip).
   95% intervals             re-drawing whole boards 1000 times (board_bootstrap_ci).
 
 Everything the report needs goes into results/results.json; figures and the report are made
@@ -121,6 +124,11 @@ def main():
             n_boot=N_BOOT, seed=SEED)
         scores = all_scores(y_true, p, short)
         scores["fold_error"] = 10 ** scores["mae"]       # typical miss as a factor, e.g. 2.0 = off by 2x
+        # Confusion matrix: a guess below the training median counts as "predicted short-lived".
+        table = K.confusion(short, p < threshold)
+        scores["confusion"] = table
+        scores["accuracy"] = (table[0][0] + table[1][1]) / len(y_true)
+        scores["balanced_accuracy"] = K.balanced_accuracy(table)
         # Same scores, but only on sensors that HAVE a current file: the fair place to judge the positive control.
         on_subset = all_scores(y_true[has_current], p[has_current], short[has_current])
         models[name] = {"label": label, "y_pred": p, "metrics": scores, "ci95": ci,
@@ -130,7 +138,7 @@ def main():
     models["positive_control"]["fit"] = {"slope": slope, "intercept": intercept, "n_training_samples": n_fit}
 
     results = {
-        "schema": 1,
+        "schema": 2,
         "target": "log10(time to failure, ms) of one sensor, from its pristine + exposed pictures",
         "data": {
             "n_train_file": int(len(train["y_ms"])), "n_check_set": history["n_val"],

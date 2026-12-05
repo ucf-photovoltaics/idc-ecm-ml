@@ -269,7 +269,7 @@ log10(time to failure in ms). The model is a deliberately simple baseline; makin
 | train | `scripts/train.py` | reads **only** `train.safetensors`; sets fold 0 aside as a check set; early stopping; writes `build/model/` |
 | score | `scripts/evaluate.py` | the only step that opens `eval.safetensors`; scores model, dummy and positive control; writes `results/results.json` |
 | scoring helpers | `scripts/metrics.py` | R2, MAE, Spearman, ROC/AUC, board-level 95% intervals |
-| figures | `scripts/make_figures.py`, `scripts/miniplot.py` | training curve, ROC, guessed-vs-true; drawn from `results.json` only, with a small PDF writer (no plotting package needed) |
+| figures | `scripts/make_figures.py`, `scripts/plotstyle.py` | training curve, ROC, confusion matrices, guessed-vs-true, UMAP, attribution maps; drawn with matplotlib from `results.json` and `analysis.json` only (see part 2) |
 | report | `report/report.tex`, `scripts/make_report.py` | the text is static; every number comes from `build/report/numbers.tex`, written from `results.json` |
 | check | `scripts/check_results.py` | see "Checks" |
 
@@ -314,10 +314,12 @@ missing; or the numbers in the report differ from `results.json`. It does not as
 | `eval.safetensors` only | scores, figures, report (**not** training) |
 | `model.py`, `train.py`, `data_io.py` | model, scores, figures, report |
 | `evaluate.py`, `metrics.py` | scores, figures, report |
-| `make_figures.py`, `miniplot.py` | figures, report |
+| `analyze.py`, `conditions.py` | UMAP and attribution maps, figures, report |
+| `explore.py` | pair plot, example pictures, report |
+| `make_figures.py`, `plotstyle.py` | figures, report |
 | `report/report.tex`, `make_report.py` | report only |
 
-`make clean` removes `build/`, `data/inputs/` and the generated results; the committed `results/idc_tests_*`
+`make clean` removes `build/`, `data/inputs/` and the generated results (including `analysis.json` and `explore.json`); the committed `results/idc_tests_*`
 files stay. On a machine without `uv`, `make PY=python3` runs the same chain with your own Python.
 
 ### Known limits of this baseline
@@ -337,9 +339,43 @@ only needs two things, so it can stay as it is:
 
 - `model.py` offers `PIXELS`, `SEED` and `Baseline.load(path)` / `Baseline.predict(x, sensor)`, where
   `predict` returns the guessed log10(time to failure in ms) for each sample (`x` = pictures
-  `[N, 2, PIXELS, PIXELS]`, `sensor` = 0-3);
+  `[N, 2, PIXELS, PIXELS]`, `sensor` = 0-3).  Optional: `Baseline.embed(x, sensor)` returns one row of
+  numbers per sample (what the model computes before its answer, e.g. DINOv3 features) for the UMAP
+  figure; without it, `analyze.py` uses the flattened pictures;
 - `train.py` writes `build/model/model.npz` (any file works if you rename it in the `MODEL` line of the
   Makefile) and `build/model/history.json` with the same keys as now (`epoch`, `train_loss`, `val_loss`,
   `best_epoch`, `dummy_val_loss`, and the settings listed at the end of `train.py`).
 
 The Makefile already re-runs everything downstream when `model.py` or `train.py` change.
+`make_report.py` and the Methods section of the report read the baseline's settings from `history.json`
+(`hidden`, `n_weights`, ...): when the model changes, update those names in both places.
+
+## Model & Report, part 2: the final report
+
+Pipeline: `Justfile -> Containerfile -> Makefile -> scripts/*.py -> build/idc.duckdb -> data/inputs/*.safetensors -> build/model/ -> results/{results,analysis,explore}.json -> results/figures/*.pdf + build/report/numbers.tex -> results/report.pdf`
+
+`results/report.pdf` is now laid out as a scientific article (abstract, introduction, methods, results,
+discussion, conclusion, references).  Boxes titled **To write** in the PDF are the parts still to be
+written in `report/report.tex` (`\towrite{...}`); `just check` lists the lines of any that are left.
+`just check` also stops if the UMAP or attribution results are incomplete, if the exploration used anything but
+the training boards, or if the dummy's balanced accuracy is not exactly 0.5.
+
+| Step | Script | What it does |
+|---|---|---|
+| look at the data | `scripts/explore.py` | **training boards only**: pair plot of log10 time to failure, voltage, acid, and two rule-based picture numbers (changed pixels, darkening); example pictures; rank correlations -> `results/explore.json` |
+| what the model learned | `scripts/analyze.py` | UMAP of what the model computes before its answer (all samples), and occlusion attribution maps for 4 held-out sensors -> `results/analysis.json` |
+| test conditions | `scripts/conditions.py` | voltage and liquid of each sample, from `results/idc_tests_summary.csv` (for figures only; never a model input) |
+| one look | `scripts/plotstyle.py` | colours, fonts and sizes shared by every figure |
+
+Figures in `results/figures/`: `crops`, `pairplot` (exploration); `training_curve`, `roc`, `confusion`,
+`parity` (performance, held-out set next to the dummy and positive control); `umap`, `attribution`
+(interpretation).  The confusion matrices and balanced accuracy use the training median as the cut-off
+between short- and long-lived, the same split as the AUC.
+
+**Attribution maps (instead of pixel SHAP).**  Each small square of the exposed picture is swapped for
+the same square of the pristine picture ("undo the damage here") and the change in the guess is mapped.
+It only needs `predict`, so it works for any model, and it is far cheaper than SHAP on thousands of pixels.
+
+**After editing `pyproject.toml`, run `uv lock`** and commit `uv.lock`: the container installs exactly what
+`uv.lock` lists (`UV_FROZEN=1`), and its last build step stops with an import error if a package is missing.
+Part 2 adds matplotlib, seaborn, pandas and umap-learn.

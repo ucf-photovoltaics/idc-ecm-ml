@@ -6,5 +6,7 @@ results/long_format/
 data/inputs/
 # Made by `just` (model score, figures, report): rebuilt every run, so never committed
 results/results.json
+results/analysis.json
+results/explore.json
 results/report.pdf
 results/figures/

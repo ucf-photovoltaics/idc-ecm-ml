@@ -122,6 +122,15 @@ class Baseline:
         out, _ = forward(self.params, self.scaled_inputs(x, sensor))
         return out * self.y_std + self.y_mean
 
+    def embed(self, x, sensor):
+        """What the model "sees" in each sample: the HIDDEN numbers, one row per sample.
+
+        Used only for the UMAP figure (analyze.py).  Any model can offer this; for DINOv3 it would be
+        the image features.  A model without embed() gets the flattened pictures instead.
+        """
+        _, (_, h) = forward(self.params, self.scaled_inputs(x, sensor))
+        return h
+
     def n_parameters(self):
         return int(sum(v.size for v in self.params.values()))
 

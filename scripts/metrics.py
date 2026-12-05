@@ -64,6 +64,21 @@ def auc(positive, score):
     return float((r[positive].sum() - n_pos * (n_pos + 1) / 2.0) / (n_pos * n_neg))
 
 
+def confusion(positive, predicted_positive):
+    """2 x 2 table of counts: rows = truth (positive, negative), columns = guess (positive, negative).
+
+    Here "positive" = short-lived.  [[hits, misses], [false alarms, correct all-clears]].
+    """
+    t, p = np.asarray(positive, dtype=bool), np.asarray(predicted_positive, dtype=bool)
+    return [[int((t & p).sum()), int((t & ~p).sum())], [int((~t & p).sum()), int((~t & ~p).sum())]]
+
+
+def balanced_accuracy(table):
+    """Average of "share of short-lived caught" and "share of long-lived caught"; 0.5 = coin flip."""
+    (tp, fn), (fp, tn) = table
+    return 0.5 * (tp / max(tp + fn, 1) + tn / max(tn + fp, 1))
+
+
 def roc_curve(positive, score):
     """Points of the ROC curve: (false-positive rate, true-positive rate), from (0,0) to (1,1)."""
     positive = np.asarray(positive, dtype=bool)

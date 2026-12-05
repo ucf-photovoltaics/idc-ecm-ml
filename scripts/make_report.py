@@ -1,22 +1,28 @@
-"""Turn results/results.json into LaTeX "number macros".  Run with:  uv run python scripts/make_report.py
+"""Turn the result files into LaTeX "number macros".  Run with:  uv run python scripts/make_report.py
 
 What this does, in plain words
 ------------------------------
 The report (report/report.tex) never contains a typed-in result.  Instead it uses names like
 \\AucModel or \\NTest, and THIS script writes build/report/numbers.tex, which says what each
-name stands for, using the current results/results.json.  So when the data change and the
-analysis re-runs, the report text and tables update by themselves.
+name stands for, using the current result files:
+    results/results.json    held-out scores (evaluate.py)
+    results/analysis.json   UMAP and attribution settings (analyze.py)
+    results/explore.json    data-exploration numbers (explore.py)
+So when the data change and the analysis re-runs, the report text and tables update by themselves.
 
 Names are letters only (LaTeX does not allow digits in names).  Pattern:
-    \\Rsq / \\Mae / \\Rho / \\Auc / \\Fold  +  Model | Dummy | Pos  (+ Lo / Hi for a 95% interval)
+    \\Rsq / \\Mae / \\Rho / \\Auc / \\Fold / \\BalAcc  +  Model | Dummy | Pos  (+ Int for a 95% interval)
     \\RsqSub...  the same, scored only on sensors that have a current file
+    \\RhoVoltage, \\RhoAcid, \\RhoChanged, \\RhoDarkening   rank correlations with log10 time to failure (training data)
+    \\MedianThreeV, \\MedianFiveV, \\MedianDI, \\MedianAdipic, \\MedianSuccinic   median time to failure in s (training data)
 plus counts such as \\NTest, \\NBoardsTest, \\BestEpoch.  \\metricstable and \\subsettable are
-ready-made tables.
+ready-made tables.  The full list is in build/report/numbers.tex after a build.
 """
 import json
 import os
 
-RESULTS, OUT = "results/results.json", "build/report/numbers.tex"
+RESULTS, ANALYSIS, EXPLORE = "results/results.json", "results/analysis.json", "results/explore.json"
+OUT = "build/report/numbers.tex"
 SUFFIX = {"model": "Model", "dummy": "Dummy", "positive_control": "Pos"}
 NAMES = {"model": "model (neural network)", "dummy": "dummy (negative control)",
          "positive_control": "current time stamp (positive control)"}
@@ -36,11 +42,22 @@ def num(v, digits=2):
     return f"$-${text}" if v < 0 and float(text) != 0 else text
 
 
+def signed(v, digits=2):
+    """Like num(), but positive numbers get a + sign (for correlations)."""
+    if v is None:
+        return "n/a"
+    return num(v, digits) if v < 0 else f"+{v:.{digits}f}"
+
+
 def interval(ci, key, digits=2):
     if key not in ci:
         return "n/a"
     lo, hi = ci[key]
     return f"[{num(lo, digits)}, {num(hi, digits)}]"
+
+
+def seconds(v):
+    return "n/a" if v is None else f"{v:.0f}"
 
 
 def define(name, value):
@@ -50,15 +67,21 @@ def define(name, value):
 def main():
     with open(RESULTS) as fh:
         r = json.load(fh)
+    with open(ANALYSIS) as fh:
+        a = json.load(fh)
+    with open(EXPLORE) as fh:
+        e = json.load(fh)
     d, tr, t = r["data"], r["training"], r["test"]
-    lines = ["% Written by scripts/make_report.py from results/results.json - do not edit by hand."]
+    lines = ["% Written by scripts/make_report.py from results/*.json - do not edit by hand."]
     add = lambda name, value: lines.append(define(name, value))
 
+    # Data, split and training.
     for name, value in {
         "NTrainFile": d["n_train_file"], "NLearned": d["n_learned_from"], "NCheck": d["n_check_set"],
         "NTest": d["n_test"], "NBoardsTrain": d["n_boards_train_file"], "NBoardsTest": d["n_boards_test"],
         "NBoardsShared": d["boards_in_both"], "Scale": d["scale"], "Pixels": d["pixels"], "Seed": d["seed"],
         "NBoot": d["n_bootstrap"], "NShort": t["n_short_lived"],
+        "NAll": d["n_train_file"] + d["n_test"], "NBoardsAll": d["n_boards_train_file"] + d["n_boards_test"],
         "ThresholdSeconds": f"{10 ** t['threshold_log10_ms'] / 1000:.0f}",
         "NWithCurrent": t["models"]["positive_control"]["n_with_current_file"],
         "BestEpoch": tr["best_epoch"], "Epochs": tr["epochs"], "NSteps": tr["steps"], "Batch": tr["batch"],
@@ -70,6 +93,7 @@ def main():
     }.items():
         add(name, value)
 
+    # Held-out scores of the three models.
     for key, suffix in SUFFIX.items():
         m, ci, sub = t["models"][key]["metrics"], t["models"][key]["ci95"], t["models"][key]["metrics_current_subset"]
         add("Rsq" + suffix, num(m["r2"]))
@@ -77,6 +101,8 @@ def main():
         add("Rho" + suffix, num(m["spearman"]))
         add("Auc" + suffix, num(m["auc"]))
         add("Fold" + suffix, f"{m['fold_error']:.1f}$\\times$")
+        add("BalAcc" + suffix, num(m["balanced_accuracy"]))
+        add("Acc" + suffix, num(m["accuracy"]))
         add("RsqInt" + suffix, interval(ci, "r2"))
         add("AucInt" + suffix, interval(ci, "auc"))
         add("RsqSub" + suffix, num(sub["r2"]))
@@ -94,14 +120,52 @@ def main():
 
     rows = [f"{tex_escape(NAMES[k])} & {num(t['models'][k]['metrics']['r2'])} {interval(t['models'][k]['ci95'], 'r2')} & "
             f"{t['models'][k]['metrics']['fold_error']:.1f}$\\times$ & "
-            f"{num(t['models'][k]['metrics']['auc'])} {interval(t['models'][k]['ci95'], 'auc')} \\\\" for k in SUFFIX]
-    add("metricstable", "\\begin{tabular}{lccc}\\toprule\n & $R^2$ [95\\% interval] & typical miss & AUC [95\\% interval] \\\\\\midrule\n"
-        + "\n".join(rows) + "\n\\bottomrule\\end{tabular}")
+            f"{num(t['models'][k]['metrics']['auc'])} {interval(t['models'][k]['ci95'], 'auc')} & "
+            f"{num(t['models'][k]['metrics']['balanced_accuracy'])} \\\\" for k in SUFFIX]
+    add("metricstable", "\\begin{tabular}{lcccc}\\toprule\n & $R^2$ [95\\% interval] & typical miss & AUC [95\\% interval]"
+        " & bal.\\ acc. \\\\\\midrule\n" + "\n".join(rows) + "\n\\bottomrule\\end{tabular}")
     rows = [f"{tex_escape(NAMES[k])} & {num(t['models'][k]['metrics_current_subset']['r2'])} & "
             f"{num(t['models'][k]['metrics_current_subset']['mae'], 3)} & {num(t['models'][k]['metrics_current_subset']['auc'])} \\\\"
             for k in SUFFIX]
     add("subsettable", "\\begin{tabular}{lccc}\\toprule\n & $R^2$ & MAE (log$_{10}$ ms) & AUC \\\\\\midrule\n"
         + "\n".join(rows) + "\n\\bottomrule\\end{tabular}")
+
+    # Data exploration (training data only).
+    rho, med = e["spearman_with_log_ttf"], e["median_ttf_s"]
+    for name, value in {
+        "NExplore": e["n_samples"], "NBoardsExplore": e["n_boards"], "ExplorePixels": e["pixels"],
+        "ChangeLevel": e["change_level"],
+        "RhoVoltage": signed(rho["voltage_v"]), "RhoAcid": signed(rho["acid_mm"]),
+        "RhoChanged": signed(rho["changed_pct"]), "RhoDarkening": signed(rho["darkening"]),
+        "MedianThreeV": seconds(med["3V"]), "MedianFiveV": seconds(med["5V"]),
+        "MedianDI": seconds(med["DI water"]), "MedianAdipic": seconds(med["Adipic"]),
+        "MedianSuccinic": seconds(med["Succinic"]),
+        "NDI": e["count"]["DI water"], "NAdipic": e["count"]["Adipic"], "NSuccinic": e["count"]["Succinic"],
+    }.items():
+        add(name, value)
+
+    # Two sentences for the discussion prompts that depend on which way the data point.
+    if med["3V"] is not None and med["5V"] is not None and med["5V"] > med["3V"]:
+        add("VoltageNote", f"In the training data 5\\,V sensors lasted longer (median {seconds(med['5V'])}\\,s) than 3\\,V "
+            f"ones ({seconds(med['3V'])}\\,s), the opposite of what a higher bias should do, so voltage probably travels "
+            "together with the liquid or the test campaign.")
+    else:
+        add("VoltageNote", f"In the training data 5\\,V sensors failed sooner (median {seconds(med['5V'])}\\,s) than 3\\,V "
+            f"ones ({seconds(med['3V'])}\\,s), as a higher bias should make them; check whether the model has simply "
+            "learned the voltage.")
+    more = rho["changed_pct"] is not None and rho["changed_pct"] > 0
+    add("ChangeNote", ("Longer-lived sensors show \\emph{more} change from the template" if more else
+                       "Longer-lived sensors show \\emph{less} change from the template")
+        + f" ($\\rho$ = {signed(rho['changed_pct'])}).")
+
+    # Interpretation settings.
+    u, at = a["umap"], a["attribution"]
+    for name, value in {
+        "UmapNeighbours": u["n_neighbours"], "UmapMinDist": u["min_dist"], "UmapNFeatures": u["n_features"],
+        "UmapFeatures": tex_escape(u["features"]), "NUmap": len(u["points"]["x"]),
+        "Patch": at["patch"], "PatchStep": at["step"], "NAttribution": len(at["examples"]),
+    }.items():
+        add(name, value)
 
     os.makedirs(os.path.dirname(OUT), exist_ok=True)
     with open(OUT + ".tmp", "w") as fh:

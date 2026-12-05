@@ -15,8 +15,11 @@ clear "STOP: ..." message if any of these is not true:
     epoch exists.
  6. The figures and report.pdf exist, and the numbers in the report (build/report/numbers.tex)
     are the numbers in results.json.
+ 7. analysis.json (UMAP, attribution) and explore.json (data exploration) are complete: one UMAP
+    point per sample, finite attribution maps, and the exploration used training boards only.
 
 Prints CHECK OK if all is well.  It does NOT require the model to be good - only that the machinery works.
+It also lists any "To write" boxes still left in report/report.tex (a reminder, not a failure).
 """
 import json
 import math
@@ -24,9 +27,9 @@ import os
 import re
 import sys
 
-RESULTS = "results/results.json"
-FILES = ["results/figures/training_curve.pdf", "results/figures/roc.pdf", "results/figures/parity.pdf",
-         "results/report.pdf"]
+RESULTS, ANALYSIS, EXPLORE = "results/results.json", "results/analysis.json", "results/explore.json"
+FIGURES = ("crops", "pairplot", "training_curve", "roc", "confusion", "parity", "umap", "attribution")
+FILES = [f"results/figures/{name}.pdf" for name in FIGURES] + ["results/report.pdf"]
 
 
 def fail(message):
@@ -108,12 +111,42 @@ def main():
             fail(f"the report says \\{key} = {macros.get(key)}, but results.json says {value} (report is out of date)")
     if os.path.getmtime("results/report.pdf") < os.path.getmtime(RESULTS):
         fail("results/report.pdf is older than results/results.json")
+    for key, value in {"BalAccDummy": "0.50", "NTest": str(d["n_test"])}.items():
+        if macros.get(key) != value:
+            fail(f"the report says \\{key} = {macros.get(key)}, expected {value}")
+
+    # 7. Interpretation and exploration files.
+    for path in (ANALYSIS, EXPLORE):
+        if not os.path.exists(path):
+            fail(f"{path} is missing (run `make all` first)")
+    with open(ANALYSIS) as fh:
+        a = json.load(fh)
+    with open(EXPLORE) as fh:
+        e = json.load(fh)
+    pts = a["umap"]["points"]
+    if len(pts["x"]) != d["n_train_file"] + d["n_test"] or pts["split"].count("held-out") != d["n_test"]:
+        fail(f"the UMAP has {len(pts['x'])} points for {d['n_train_file']} + {d['n_test']} samples")
+    finite(pts["x"] + pts["y"], "the UMAP coordinates")
+    if not a["attribution"]["examples"]:
+        fail("no attribution maps were made")
+    for ex in a["attribution"]["examples"]:
+        finite([v for row in ex["map"] for v in row], f"the attribution map of {ex['board']} {ex['sensor']}")
+    if e["n_samples"] != d["n_train_file"]:
+        fail(f"the data exploration used {e['n_samples']} samples, but the training file has {d['n_train_file']}: "
+             "it must use the training boards only")
+    dummy_bal = models["dummy"]["metrics"]["balanced_accuracy"]     # one guess for all -> always exactly 0.5
+    if abs(dummy_bal - 0.5) > 1e-9:
+        fail(f"the dummy has balanced accuracy {dummy_bal:.3f}, not 0.5: the confusion matrix is wrong")
 
     m = models["model"]["metrics"]
+    with open("report/report.tex") as fh:
+        left = [n for n, line in enumerate(fh, 1) if "\\towrite{" in line and not line.lstrip().startswith(("%", "\\newcommand"))]
+    if left:
+        print(f"reminder: {len(left)} 'To write' box(es) left in report/report.tex (lines {', '.join(map(str, left))})")
     print(f"held-out: {d['n_test']} sensors, {d['n_boards_test']} boards, none shared with training")
     print(f"negative control: dummy AUC {dummy['auc']:.2f}, R2 {dummy['r2']:.2f}")
     print(f"positive control: R2 {pos['r2']:.3f}, AUC {pos['auc']:.2f} on the {n_cur} sensors with a current file")
-    print(f"model: R2 {m['r2']:.2f}, AUC {m['auc']:.2f} (a weak baseline is fine for Part I)")
+    print(f"model: R2 {m['r2']:.2f}, AUC {m['auc']:.2f}, balanced accuracy {m['balanced_accuracy']:.2f}")
     print("CHECK OK")
 
 

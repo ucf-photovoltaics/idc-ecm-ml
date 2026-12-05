@@ -12,6 +12,7 @@ What comes back (N = number of samples), as a dictionary:
   sensor           0, 1, 2, 3 for U1, U2, U3, U4
   fold             0-4 cross-validation fold (training file), or -1 (evaluation file)
   board            board ID of each sample, e.g. "03_01_0031"
+  run              1 = first test of that sensor, 2 = second test, ...
   last_current_ms  the last time stamp of the sample's current-vs-time curve, or NaN if the
                    sample has no current file.  (This equals the time to failure - a label
                    leak.  It is used ONLY for the positive control, never by the model.)
@@ -19,7 +20,8 @@ What comes back (N = number of samples), as a dictionary:
                    0-1 scale, layer 0 = pristine, layer 1 = exposed
 
 Pictures are squeezed to a square without keeping their shape (U4 is long and thin).  That
-throws detail away, but it is simple, and a better model can do its own loading in Part II.
+throws detail away, but it is simple.  read_pictures() gives the uncut, unsqueezed pictures
+of a few samples (for figures).
 """
 import json
 
@@ -49,7 +51,7 @@ def last_time_stamp(current, length):
 def load_split(path, pixels=None):
     """Read one safetensors file (see the top of this file for what comes back)."""
     from safetensors import safe_open
-    pieces = {"y_ms": [], "sensor": [], "fold": [], "board": [], "last_current_ms": [], "x": []}
+    pieces = {"y_ms": [], "sensor": [], "fold": [], "board": [], "run": [], "last_current_ms": [], "x": []}
     with safe_open(path, framework="np") as f:
         notes = f.metadata()
         board_names = json.loads(notes["boards"])
@@ -59,6 +61,7 @@ def load_split(path, pixels=None):
             pieces["sensor"].append(np.full(len(y), k, np.int64))
             pieces["fold"].append(f.get_tensor(f"{sensor}_fold"))
             pieces["board"].append(np.array([board_names[b] for b in f.get_tensor(f"{sensor}_board")]))
+            pieces["run"].append(f.get_tensor(f"{sensor}_run"))
             pieces["last_current_ms"].append(
                 last_time_stamp(f.get_tensor(f"{sensor}_current"), f.get_tensor(f"{sensor}_curve_len")[:, 0]))
             if pixels:
@@ -66,3 +69,21 @@ def load_split(path, pixels=None):
     out = {k: np.concatenate(v) for k, v in pieces.items() if v}
     out["scale"] = float(notes["scale"])
     return out
+
+
+def read_pictures(path, data, rows):
+    """Uncut pictures (uint8 [2, H, W], each in its sensor's own shape) of the samples at `rows`.
+
+    `data` is the load_split() result of the same file; `rows` are positions in its stacked list.
+    """
+    from safetensors import safe_open
+    start = {k: int(np.argmax(data["sensor"] == k)) for k in np.unique(data["sensor"])}  # first row of each sensor
+    out = {}
+    with safe_open(path, framework="np") as f:
+        for k in sorted({int(data["sensor"][i]) for i in rows}):        # each sensor's block is read once
+            block = f.get_tensor(f"{SENSORS[k]}_x")
+            for i in rows:
+                if int(data["sensor"][i]) == k:
+                    out[i] = block[i - start[k]].copy()
+            del block
+    return [out[i] for i in rows]
