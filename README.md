@@ -265,10 +265,10 @@ log10(time to failure in ms). The model is a deliberately simple baseline; makin
 | Step | Script | What it does |
 |---|---|---|
 | read the tensors | `scripts/data_io.py` | stacks the four sensors into one list, shrinks pictures to 32x32 |
-| model | `scripts/model.py` | one-hidden-layer neural network in plain numpy, and the training settings |
-| train | `scripts/train.py` | reads **only** `train.safetensors`; sets fold 0 aside as a check set; early stopping; writes `build/model/` |
+| model | `scripts/model.py` | the picture baseline: scikit-learn `TransformedTargetRegressor(make_pipeline(StandardScaler(), MLPRegressor(...)))` on 32x32 pictures |
+| train | `scripts/train.py` | reads **only** `train.safetensors`; scikit-learn's early stopping (20% check set); writes `build/model/model.joblib` |
 | score | `scripts/evaluate.py` | the only step that opens `eval.safetensors`; scores model, dummy and positive control; writes `results/results.json` |
-| scoring helpers | `scripts/metrics.py` | R2, MAE, Spearman, ROC/AUC, board-level 95% intervals |
+| scoring helpers | `scripts/metrics.py` | scikit-learn / SciPy scores and board-level 95% intervals |
 | figures | `scripts/make_figures.py`, `scripts/plotstyle.py` | training curve, ROC, confusion matrices, guessed-vs-true, UMAP, attribution maps; drawn with matplotlib from `results.json` and `analysis.json` only (see part 2) |
 | report | `report/report.tex`, `scripts/make_report.py` | the text is static; every number comes from `build/report/numbers.tex`, written from `results.json` |
 | check | `scripts/check_results.py` | see "Checks" |
@@ -322,33 +322,12 @@ missing; or the numbers in the report differ from `results.json`. It does not as
 `make clean` removes `build/`, `data/inputs/` and the generated results (including `analysis.json` and `explore.json`); the committed `results/idc_tests_*`
 files stay. On a machine without `uv`, `make PY=python3` runs the same chain with your own Python.
 
-### Known limits of this baseline
+### Feedback on part 1, and what changed
 
-- The held-out file has only 18 boards, so the intervals are wide. With the current data most held-out sensors
-  (50 of 71) are below the training median, so the held-out boards are not distributed like the training boards.
-- Pictures are squeezed to 32x32 and grey-scale, which throws most detail away; the model may also be using
-  batch or condition differences between scans rather than degradation.
-- The check set is a single fold (about 65 sensors), so the best epoch is a noisy choice. Part 2: use all 5 folds.
-- The settings in `model.py` were picked by trying a few values on the check set; they are not tuned.
-
-### Swapping in your own model (part 2)
-
-A new model (a CNN, DINOv3, ...) means rewriting `scripts/model.py` and `scripts/train.py`: `train.py` is
-written around the numpy baseline. Everything after training (scores, controls, figures, report, checks)
-only needs two things, so it can stay as it is:
-
-- `model.py` offers `PIXELS`, `SEED` and `Baseline.load(path)` / `Baseline.predict(x, sensor)`, where
-  `predict` returns the guessed log10(time to failure in ms) for each sample (`x` = pictures
-  `[N, 2, PIXELS, PIXELS]`, `sensor` = 0-3).  Optional: `Baseline.embed(x, sensor)` returns one row of
-  numbers per sample (what the model computes before its answer, e.g. DINOv3 features) for the UMAP
-  figure; without it, `analyze.py` uses the flattened pictures;
-- `train.py` writes `build/model/model.npz` (any file works if you rename it in the `MODEL` line of the
-  Makefile) and `build/model/history.json` with the same keys as now (`epoch`, `train_loss`, `val_loss`,
-  `best_epoch`, `dummy_val_loss`, and the settings listed at the end of `train.py`).
-
-The Makefile already re-runs everything downstream when `model.py` or `train.py` change.
-`make_report.py` and the Methods section of the report read the baseline's settings from `history.json`
-(`hidden`, `n_weights`, ...): when the model changes, update those names in both places.
+- **Standard tools instead of hand-written ones.** The numpy network and hand-written Adam, the plotting
+  helper and most of the scoring code were replaced by scikit-learn, SciPy, matplotlib and seaborn.
+- **32x32 throws the dendrites away.** The pictures are now segmented at full resolution (next section) and
+  the model works on the measured damaged areas. The 32x32 network is kept only as the baseline.
 
 ## Model & Report, part 2: the final report
 
@@ -364,7 +343,7 @@ the training boards, or if the dummy's balanced accuracy is not exactly 0.5.
 |---|---|---|
 | look at the data | `scripts/explore.py` | **training boards only**: pair plot of log10 time to failure, voltage, acid, and two rule-based picture numbers (changed pixels, darkening); example pictures; rank correlations -> `results/explore.json` |
 | what the model learned | `scripts/analyze.py` | UMAP of what the model computes before its answer (all samples), and occlusion attribution maps for 4 held-out sensors -> `results/analysis.json` |
-| test conditions | `scripts/conditions.py` | voltage and liquid of each sample, from `results/idc_tests_summary.csv` (for figures only; never a model input) |
+| test conditions | `scripts/conditions.py` | voltage, liquid and acid concentration of each sample, from `results/idc_tests_summary.csv` (figures, and inputs of the conditions models) |
 | one look | `scripts/plotstyle.py` | colours, fonts and sizes shared by every figure |
 
 Figures in `results/figures/`: `crops`, `pairplot` (exploration); `training_curve`, `roc`, `confusion`,
@@ -378,4 +357,29 @@ It only needs `predict`, so it works for any model, and it is far cheaper than S
 
 **After editing `pyproject.toml`, run `uv lock`** and commit `uv.lock`: the container installs exactly what
 `uv.lock` lists (`UV_FROZEN=1`), and its last build step stops with an import error if a package is missing.
-Part 2 adds matplotlib, seaborn, pandas and umap-learn.
+Part 2 adds matplotlib, seaborn, pandas, umap-learn, scikit-learn and SciPy.
+
+## Final model: segmentation, then damaged area, then time to failure
+
+Pipeline: `database -> (just dino, slow) -> results/dino/ (committed) -> evaluate.py -> results.json -> figures + report`
+
+| Step | Script | What it does |
+|---|---|---|
+| shared settings | `scripts/seg_common.py` | class names and colours (substrate yellow, clean finger black, deposit magenta, corroded cyan), picture sizes |
+| colour rule | `scripts/seg_rule.py` | CIELAB colour compared with the clean template, after fitting the finger stripes |
+| DINOv2 on clean boards | `scripts/dino_pristine.py`, `scripts/dino_teach_pristine.py` | pretrained DINOv2 (not fine-tuned) describes 70 um squares; a logistic regression taught on the 16 clean templates finds fingers vs substrate; each template is checked by a classifier taught on the others |
+| DINOv2 on exposed boards | `scripts/dino_exposed.py --all` | flags squares that look unlike any clean square; damage = share of gaps with deposit and of fingers corroded, for colour, DINOv2, both and either -> `all_sensors.json` |
+| damage -> time to failure | `scripts/evaluate.py` | fits, on the training boards, small models on the measured damage, the test conditions (voltage, liquid, acid concentration) or both (scikit-learn MLP or ridge); compares them by 5-fold cross-validation on the training boards; scores all of them on the held-out boards |
+
+`just dino` re-runs the segmentation (about 4 hours on a laptop CPU, downloads DINOv2 once into
+`build/torch`) and copies its outputs to `results/dino/`, which is committed; plain `just` reuses them.
+Nothing is trained on the exposed pictures: segmentation is a measurement, and only the small regression
+from damage to time to failure is fitted.
+
+**What predicts lifetime.** The test conditions alone (known before the test) already forecast the time to
+failure well; the measured damage adds a little on top. Capacitance-frequency and capacitance-voltage
+summaries, gradient boosting and random forests were tried and did not improve the cross-validated score.
+
+**Caveat.** The exposed scan is taken after the test, so more damage goes with a longer life (the sensor sat
+in the liquid longer). The damage records how long a sensor survived; forecasting needs pictures of the same
+sensor during the test.

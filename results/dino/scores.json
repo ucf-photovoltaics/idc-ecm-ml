@@ -1,0 +1,519 @@
+{
+ "model": "dinov2_vits14_reg",
+ "teach_on": [
+  "U1",
+  "U2"
+ ],
+ "check_on": [
+  "U3",
+  "U4"
+ ],
+ "per_template": {
+  "type01_U3": {
+   "dino": {
+    "finger_squares_right": 0.9913245356793744,
+    "substrate_squares_right": 0.9976531620553359,
+    "balanced": 0.9944888488673551,
+    "n_squares": 16280
+   },
+   "colour": {
+    "finger_squares_right": 1.0,
+    "substrate_squares_right": 0.9848073122529645,
+    "balanced": 0.9924036561264822,
+    "n_squares": 16280
+   }
+  },
+  "type01_U4": {
+   "dino": {
+    "finger_squares_right": 0.9874877330716388,
+    "substrate_squares_right": 0.9942070963070239,
+    "balanced": 0.9908474146893314,
+    "n_squares": 16438
+   },
+   "colour": {
+    "finger_squares_right": 1.0,
+    "substrate_squares_right": 0.9738112478880039,
+    "balanced": 0.9869056239440019,
+    "n_squares": 16438
+   }
+  },
+  "type04_U3": {
+   "dino": {
+    "finger_squares_right": 0.997548719205785,
+    "substrate_squares_right": 0.9954202252754054,
+    "balanced": 0.9964844722405952,
+    "n_squares": 16238
+   },
+   "colour": {
+    "finger_squares_right": 1.0,
+    "substrate_squares_right": 1.0,
+    "balanced": 1.0,
+    "n_squares": 16238
+   }
+  },
+  "type04_U4": {
+   "dino": {
+    "finger_squares_right": 0.9948466257668712,
+    "substrate_squares_right": 0.9983173076923076,
+    "balanced": 0.9965819667295894,
+    "n_squares": 16470
+   },
+   "colour": {
+    "finger_squares_right": 1.0,
+    "substrate_squares_right": 1.0,
+    "balanced": 1.0,
+    "n_squares": 16470
+   }
+  },
+  "type07_U3": {
+   "dino": {
+    "finger_squares_right": 0.994807390411786,
+    "substrate_squares_right": 0.9939853241910261,
+    "balanced": 0.9943963573014061,
+    "n_squares": 16594
+   },
+   "colour": {
+    "finger_squares_right": 0.9793503200096607,
+    "substrate_squares_right": 1.0,
+    "balanced": 0.9896751600048304,
+    "n_squares": 16594
+   }
+  },
+  "type07_U4": {
+   "dino": {
+    "finger_squares_right": 0.9975669099756691,
+    "substrate_squares_right": 0.9883337261371671,
+    "balanced": 0.9929503180564181,
+    "n_squares": 16706
+   },
+   "colour": {
+    "finger_squares_right": 0.9969586374695864,
+    "substrate_squares_right": 1.0,
+    "balanced": 0.9984793187347931,
+    "n_squares": 16706
+   }
+  },
+  "type10_U3": {
+   "dino": {
+    "finger_squares_right": 0.9888457807953444,
+    "substrate_squares_right": 0.9838631400145595,
+    "balanced": 0.9863544604049519,
+    "n_squares": 16490
+   },
+   "colour": {
+    "finger_squares_right": 0.812439379243453,
+    "substrate_squares_right": 0.9224702742052899,
+    "balanced": 0.8674548267243715,
+    "n_squares": 16490
+   }
+  },
+  "type10_U4": {
+   "dino": {
+    "finger_squares_right": 0.995264116575592,
+    "substrate_squares_right": 0.9846914175506268,
+    "balanced": 0.9899777670631094,
+    "n_squares": 16531
+   },
+   "colour": {
+    "finger_squares_right": 0.8840315725561627,
+    "substrate_squares_right": 0.8760848601735777,
+    "balanced": 0.8800582163648702,
+    "n_squares": 16531
+   }
+  }
+ },
+ "leave_one_type_out": {
+  "type01": {
+   "dino": 0.9268129905603499,
+   "colour": 0.9177042499714353
+  },
+  "type04": {
+   "dino": 0.9375128258862813,
+   "colour": 0.9998785670916819
+  },
+  "type07": {
+   "dino": 0.7424759806851762,
+   "colour": 0.9357245765473751
+  },
+  "type10": {
+   "dino": 0.8023831514362844,
+   "colour": 0.7248874274276976
+  }
+ },
+ "C_dino": 0.1,
+ "pixel_check": {
+  "type01_U3": {
+   "finger_squares_right": 1.0,
+   "substrate_squares_right": 1.0,
+   "balanced": 1.0,
+   "n_squares": 493187
+  },
+  "type01_U4": {
+   "finger_squares_right": 1.0,
+   "substrate_squares_right": 1.0,
+   "balanced": 1.0,
+   "n_squares": 501930
+  },
+  "type04_U3": {
+   "finger_squares_right": 1.0,
+   "substrate_squares_right": 0.9999795883375926,
+   "balanced": 0.9999897941687963,
+   "n_squares": 493187
+  },
+  "type04_U4": {
+   "finger_squares_right": 1.0,
+   "substrate_squares_right": 0.9999287661908512,
+   "balanced": 0.9999643830954257,
+   "n_squares": 501886
+  },
+  "type07_U3": {
+   "finger_squares_right": 1.0,
+   "substrate_squares_right": 0.999390028180698,
+   "balanced": 0.999695014090349,
+   "n_squares": 493187
+  },
+  "type07_U4": {
+   "finger_squares_right": 0.9990502635920963,
+   "substrate_squares_right": 0.9971391417425227,
+   "balanced": 0.9980947026673095,
+   "n_squares": 502260
+  },
+  "type10_U3": {
+   "finger_squares_right": 0.9989213946206569,
+   "substrate_squares_right": 0.9935272436028408,
+   "balanced": 0.9962243191117488,
+   "n_squares": 493187
+  },
+  "type10_U4": {
+   "finger_squares_right": 0.9997630693363532,
+   "substrate_squares_right": 0.991950312911856,
+   "balanced": 0.9958566911241046,
+   "n_squares": 502444
+  }
+ },
+ "C_colour": 0.01,
+ "rotation": {
+  "type01_U1": {
+   "dino": {
+    "finger_squares_right": 0.9894871794871795,
+    "substrate_squares_right": 0.9728125371007954,
+    "balanced": 0.9811498582939875,
+    "n_squares": 16223
+   },
+   "colour": {
+    "finger_squares_right": 1.0,
+    "substrate_squares_right": 0.9991689421821204,
+    "balanced": 0.9995844710910602,
+    "n_squares": 16223
+   }
+  },
+  "type04_U1": {
+   "dino": {
+    "finger_squares_right": 0.9938239835306227,
+    "substrate_squares_right": 0.9989340281890323,
+    "balanced": 0.9963790058598275,
+    "n_squares": 16215
+   },
+   "colour": {
+    "finger_squares_right": 1.0,
+    "substrate_squares_right": 1.0,
+    "balanced": 1.0,
+    "n_squares": 16215
+   }
+  },
+  "type07_U1": {
+   "dino": {
+    "finger_squares_right": 0.9829360427250228,
+    "substrate_squares_right": 0.9880662445202143,
+    "balanced": 0.9855011436226185,
+    "n_squares": 15889
+   },
+   "colour": {
+    "finger_squares_right": 0.905171290868829,
+    "substrate_squares_right": 1.0,
+    "balanced": 0.9525856454344145,
+    "n_squares": 15889
+   }
+  },
+  "type10_U1": {
+   "dino": {
+    "finger_squares_right": 0.9963379214547291,
+    "substrate_squares_right": 0.9888941398865785,
+    "balanced": 0.9926160306706537,
+    "n_squares": 16383
+   },
+   "colour": {
+    "finger_squares_right": 0.8858441722439702,
+    "substrate_squares_right": 0.9638468809073724,
+    "balanced": 0.9248455265756712,
+    "n_squares": 16383
+   }
+  },
+  "type01_U2": {
+   "dino": {
+    "finger_squares_right": 0.9932935007925863,
+    "substrate_squares_right": 0.9969519629358693,
+    "balanced": 0.9951227318642277,
+    "n_squares": 16403
+   },
+   "colour": {
+    "finger_squares_right": 1.0,
+    "substrate_squares_right": 0.9998780785174348,
+    "balanced": 0.9999390392587174,
+    "n_squares": 16403
+   }
+  },
+  "type04_U2": {
+   "dino": {
+    "finger_squares_right": 0.995264116575592,
+    "substrate_squares_right": 0.9978048780487805,
+    "balanced": 0.9965344973121862,
+    "n_squares": 16435
+   },
+   "colour": {
+    "finger_squares_right": 0.9990285367334548,
+    "substrate_squares_right": 1.0,
+    "balanced": 0.9995142683667274,
+    "n_squares": 16435
+   }
+  },
+  "type07_U2": {
+   "dino": {
+    "finger_squares_right": 0.9950530888030888,
+    "substrate_squares_right": 0.9960207403834559,
+    "balanced": 0.9955369145932724,
+    "n_squares": 16581
+   },
+   "colour": {
+    "finger_squares_right": 0.9740588803088803,
+    "substrate_squares_right": 1.0,
+    "balanced": 0.9870294401544402,
+    "n_squares": 16581
+   }
+  },
+  "type10_U2": {
+   "dino": {
+    "finger_squares_right": 0.9929906542056075,
+    "substrate_squares_right": 0.9944588104913188,
+    "balanced": 0.9937247323484631,
+    "n_squares": 16253
+   },
+   "colour": {
+    "finger_squares_right": 0.8740777176586325,
+    "substrate_squares_right": 0.9747568033493412,
+    "balanced": 0.9244172605039869,
+    "n_squares": 16253
+   }
+  },
+  "type01_U3": {
+   "dino": {
+    "finger_squares_right": 0.9957233626588465,
+    "substrate_squares_right": 0.9974061264822134,
+    "balanced": 0.9965647445705299,
+    "n_squares": 16280
+   },
+   "colour": {
+    "finger_squares_right": 1.0,
+    "substrate_squares_right": 0.9875247035573123,
+    "balanced": 0.9937623517786561,
+    "n_squares": 16280
+   }
+  },
+  "type04_U3": {
+   "dino": {
+    "finger_squares_right": 0.9981615394043387,
+    "substrate_squares_right": 0.9955440029706647,
+    "balanced": 0.9968527711875017,
+    "n_squares": 16238
+   },
+   "colour": {
+    "finger_squares_right": 1.0,
+    "substrate_squares_right": 1.0,
+    "balanced": 1.0,
+    "n_squares": 16238
+   }
+  },
+  "type07_U3": {
+   "dino": {
+    "finger_squares_right": 0.994807390411786,
+    "substrate_squares_right": 0.9939853241910261,
+    "balanced": 0.9943963573014061,
+    "n_squares": 16594
+   },
+   "colour": {
+    "finger_squares_right": 0.9687235841081995,
+    "substrate_squares_right": 1.0,
+    "balanced": 0.9843617920540997,
+    "n_squares": 16594
+   }
+  },
+  "type10_U3": {
+   "dino": {
+    "finger_squares_right": 0.9895732298739088,
+    "substrate_squares_right": 0.99138558602281,
+    "balanced": 0.9904794079483594,
+    "n_squares": 16490
+   },
+   "colour": {
+    "finger_squares_right": 0.8102570320077594,
+    "substrate_squares_right": 0.9464935695219607,
+    "balanced": 0.87837530076486,
+    "n_squares": 16490
+   }
+  },
+  "type01_U4": {
+   "dino": {
+    "finger_squares_right": 0.989450441609421,
+    "substrate_squares_right": 0.9958966932174752,
+    "balanced": 0.9926735674134481,
+    "n_squares": 16438
+   },
+   "colour": {
+    "finger_squares_right": 1.0,
+    "substrate_squares_right": 0.9733285059135892,
+    "balanced": 0.9866642529567946,
+    "n_squares": 16438
+   }
+  },
+  "type04_U4": {
+   "dino": {
+    "finger_squares_right": 0.9947239263803681,
+    "substrate_squares_right": 0.9996394230769231,
+    "balanced": 0.9971816747286456,
+    "n_squares": 16470
+   },
+   "colour": {
+    "finger_squares_right": 1.0,
+    "substrate_squares_right": 1.0,
+    "balanced": 1.0,
+    "n_squares": 16470
+   }
+  },
+  "type07_U4": {
+   "dino": {
+    "finger_squares_right": 0.9972019464720194,
+    "substrate_squares_right": 0.9961112420457223,
+    "balanced": 0.9966565942588709,
+    "n_squares": 16706
+   },
+   "colour": {
+    "finger_squares_right": 0.9956204379562044,
+    "substrate_squares_right": 1.0,
+    "balanced": 0.9978102189781022,
+    "n_squares": 16706
+   }
+  },
+  "type10_U4": {
+   "dino": {
+    "finger_squares_right": 0.9961141469338191,
+    "substrate_squares_right": 0.9918032786885246,
+    "balanced": 0.9939587128111718,
+    "n_squares": 16531
+   },
+   "colour": {
+    "finger_squares_right": 0.8956891317547055,
+    "substrate_squares_right": 0.8852459016393442,
+    "balanced": 0.8904675166970248,
+    "n_squares": 16531
+   }
+  }
+ },
+ "rotation_pixel": {
+  "type01_U1": {
+   "finger_squares_right": 0.9999791690969387,
+   "substrate_squares_right": 0.9993538128955448,
+   "balanced": 0.9996664909962418,
+   "n_squares": 495372
+  },
+  "type04_U1": {
+   "finger_squares_right": 0.9999915832000673,
+   "substrate_squares_right": 1.0,
+   "balanced": 0.9999957916000337,
+   "n_squares": 491612
+  },
+  "type07_U1": {
+   "finger_squares_right": 0.9993331704225877,
+   "substrate_squares_right": 0.9999223032426742,
+   "balanced": 0.999627736832631,
+   "n_squares": 498852
+  },
+  "type10_U1": {
+   "finger_squares_right": 0.9997113864326527,
+   "substrate_squares_right": 0.9985877706445115,
+   "balanced": 0.9991495785385821,
+   "n_squares": 493282
+  },
+  "type01_U2": {
+   "finger_squares_right": 0.9998987251522161,
+   "substrate_squares_right": 1.0,
+   "balanced": 0.999949362576108,
+   "n_squares": 495280
+  },
+  "type04_U2": {
+   "finger_squares_right": 0.999615992497706,
+   "substrate_squares_right": 1.0,
+   "balanced": 0.9998079962488531,
+   "n_squares": 495280
+  },
+  "type07_U2": {
+   "finger_squares_right": 0.998570375590277,
+   "substrate_squares_right": 0.9998228392427183,
+   "balanced": 0.9991966074164976,
+   "n_squares": 495280
+  },
+  "type10_U2": {
+   "finger_squares_right": 0.9926028215874861,
+   "substrate_squares_right": 0.9999474997778837,
+   "balanced": 0.996275160682685,
+   "n_squares": 495280
+  },
+  "type01_U3": {
+   "finger_squares_right": 1.0,
+   "substrate_squares_right": 1.0,
+   "balanced": 1.0,
+   "n_squares": 493187
+  },
+  "type04_U3": {
+   "finger_squares_right": 1.0,
+   "substrate_squares_right": 1.0,
+   "balanced": 1.0,
+   "n_squares": 493187
+  },
+  "type07_U3": {
+   "finger_squares_right": 0.9999838236126726,
+   "substrate_squares_right": 0.9995486208537165,
+   "balanced": 0.9997662222331946,
+   "n_squares": 493187
+  },
+  "type10_U3": {
+   "finger_squares_right": 0.999235317081809,
+   "substrate_squares_right": 0.9982551344813213,
+   "balanced": 0.9987452257815652,
+   "n_squares": 493187
+  },
+  "type01_U4": {
+   "finger_squares_right": 1.0,
+   "substrate_squares_right": 1.0,
+   "balanced": 1.0,
+   "n_squares": 501930
+  },
+  "type04_U4": {
+   "finger_squares_right": 1.0,
+   "substrate_squares_right": 0.9999920851323169,
+   "balanced": 0.9999960425661585,
+   "n_squares": 501886
+  },
+  "type07_U4": {
+   "finger_squares_right": 0.9988530725582518,
+   "substrate_squares_right": 0.998597154904047,
+   "balanced": 0.9987251137311495,
+   "n_squares": 502260
+  },
+  "type10_U4": {
+   "finger_squares_right": 0.9999598422603988,
+   "substrate_squares_right": 0.9963658030352055,
+   "balanced": 0.9981628226478021,
+   "n_squares": 502444
+  }
+ }
+}

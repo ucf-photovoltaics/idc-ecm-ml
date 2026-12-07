@@ -3,7 +3,8 @@
 What this does, in plain words
 ------------------------------
 Every figure uses the same colour for the same thing, so a reader learns it once:
-  model = blue, dummy (negative control) = orange, positive control = aqua;
+  damage model = black, picture baseline = blue, dummy (negative control) = orange,
+  positive control = aqua, single-method damage = purple, board type only = grey, test conditions = green;
   liquids: DI water = blue, adipic acid = orange, succinic acid = aqua;  voltage: 3 V = blue, 5 V = orange.
 These three colours were checked with a colour-blind checker (they stay apart for the common
 kinds of colour blindness).  Orange and aqua are pale on white, so they always come with a
@@ -24,8 +25,19 @@ from matplotlib.colors import LinearSegmentedColormap  # noqa: E402
 BLUE, ORANGE, AQUA = "#257de0", "#f47230", "#00b894"
 INK, INK2, GRID, AXIS = "#191919", "#666666", "#e4e3de", "#a8a7a1"
 
+PURPLE, GREY, DARK = "#8e5bd6", "#8c8c8c", "#191919"
+SHORT = {   # short panel titles for the side-by-side figures (confusion, parity)
+    "damage": "damage + conditions", "conditions": "conditions (forecast)", "model": "picture baseline",
+    "positive_control": "positive control", "dummy": "dummy", "damage_type": "damage + type",
+}
 MODEL_LOOK = {   # name -> (legend text, colour, line style, marker)
-    "model": ("model", BLUE, "-", "o"),
+    "damage": ("damage + test conditions (MLP)", DARK, "-", "D"),
+    "conditions": ("test conditions only, forecast (MLP)", "#2e8b57", "-", "P"),
+    "damage_type": ("damage + board type (MLP)", DARK, "--", "d"),
+    "dino": ("damage, DINOv2 only", PURPLE, "-", "v"),
+    "colour": ("damage, colour rule only", PURPLE, ":", "<"),
+    "type_sensor": ("board type + sensor only", GREY, "-.", "x"),
+    "model": ("picture baseline (32x32)", BLUE, "-", "o"),
     "dummy": ("dummy (negative control)", ORANGE, "--", "s"),
     "positive_control": ("positive control (leaks the answer)", AQUA, "-", "^"),
 }
@@ -56,3 +68,5 @@ def save(fig, path):
     fig.savefig(path, metadata={"CreationDate": None})     # no time stamp: same data -> same file
     plt.close(fig)
     print(f"wrote {path}")
+
+TYPE_COLORS = {1: "#c0504d", 4: "#2e8b57", 7: "#d4a017", 10: "#4f6d7a"}    # copper/yellow, copper/green, gold, gold

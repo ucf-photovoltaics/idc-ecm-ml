@@ -28,7 +28,7 @@ import re
 import sys
 
 RESULTS, ANALYSIS, EXPLORE = "results/results.json", "results/analysis.json", "results/explore.json"
-FIGURES = ("crops", "pairplot", "training_curve", "roc", "confusion", "parity", "umap", "attribution")
+FIGURES = ("crops", "pairplot", "training_curve", "roc", "confusion", "parity", "umap", "attribution", "damage_vs_ttf")
 FILES = [f"results/figures/{name}.pdf" for name in FIGURES] + ["results/report.pdf"]
 
 

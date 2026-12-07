@@ -39,7 +39,7 @@ CHANGE_LEVEL = 0.15    # a pixel "changed" if pristine and exposed differ by mor
 SHOW = 360             # longest side, in pixels, of each picture in crops.pdf
 
 COLUMNS = {   # table column -> axis label
-    "log_ttf": "log10 time to failure (ms)",
+    "log_ttf": "log10 TTF (ms)",
     "voltage_v": "voltage (V)",
     "acid_mm": "acid (mM)",
     "changed_pct": "changed pixels (%)",

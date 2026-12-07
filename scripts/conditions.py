@@ -1,9 +1,9 @@
-"""Look up the test conditions (voltage, liquid) of each sample.  Used for figures only, never by the model.
+"""Look up the test conditions (voltage, liquid, acid concentration) of each sample (figures and the conditions models).
 
 What this does, in plain words
 ------------------------------
-The model only sees pictures.  To check WHAT it has learned, the figures colour the samples by how
-they were tested: the applied voltage (3 V or 5 V) and the liquid (DI water, adipic acid or
+The figures colour the samples by how they were tested, and evaluate.py uses the same numbers as inputs
+of the "conditions" models: the applied voltage (3 V or 5 V) and the liquid (DI water, adipic acid or
 succinic acid, and its concentration).  Those come from results/idc_tests_summary.csv, which the
 database step (build_db.py) rewrites on every build.
 

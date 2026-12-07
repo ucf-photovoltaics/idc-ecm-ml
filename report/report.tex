@@ -7,7 +7,7 @@
 \usepackage{graphicx}
 \usepackage{booktabs}
 \usepackage{amsmath}
-\graphicspath{{results/figures/}}
+\graphicspath{{results/figures/}{results/dino/}}
 \input{build/report/numbers.tex}
 
 \newcommand{\reportauthor}{Janice Yeung}   % change here if needed
@@ -16,7 +16,7 @@
 \setlength{\parindent}{0pt}
 \setlength{\parskip}{0.6em}
 
-\title{Predicting the time to failure of interdigitated sensors\\from before-and-after pictures\\[0.3em]
+\title{Analyzing the failure time of interdigitated comb sensors\\due to electrochemical migration\\using test conditions and image segmentation\\[0.3em]
        \large EMA 5937 Research Project --- Final Report}
 \author{\reportauthor}
 \date{}
@@ -25,21 +25,42 @@
 \maketitle
 
 \begin{abstract}
-\towrite{4--6 sentences.  (1) The problem: electrochemical migration makes sensors fail, and failure times
-spread over orders of magnitude.  (2) The data: \NAll\ sensors on \NBoardsAll\ boards, pristine and exposed pictures,
-measured time to failure.  (3) What you built (the model, one line).  (4) The held-out result next to both controls,
-e.g.\ AUC \AucModel\ \AucIntModel\ for the model vs.\ \AucDummy\ for the dummy and \AucPos\ for the positive control.
-(5) The main caveat or take-away.  Use the macros, never typed numbers.}
+Electrochemical migration (ECM) grows dendrites and deposits between biased conductors until they short, and the
+time this takes spreads over two orders of magnitude.  From \NAll\ interdigitated sensors on \NBoardsAll\ boards with
+four surface finishes, each with a scan after testing and a measured time to failure, we segment every full-resolution
+scan into substrate, clean finger, deposit in the gap and corroded finger, with a colour rule and with pretrained DINOv2
+features taught only on clean templates, and fit small models from the measured damaged areas and the test conditions
+to the time to failure.  The test conditions alone (voltage, liquid, acid concentration, finish), known before a test
+starts, already forecast the time to failure well: $R^2$ \CvRsqCond\ in cross-validation on the training boards and
+\RsqCond\ \RsqIntCond\ on \NBoardsTest\ held-out boards.  Adding the measured damage gives $R^2$ \RsqDamage\
+\RsqIntDamage\ and AUC \AucDamage\ on the held-out boards (cross-validated $R^2$ \CvRsqDamage), against \RsqModel\ for a
+network on 32$\times$32 copies of the pictures and \AucDummy\ AUC for a dummy.  Because the scan is taken only after the
+test, more damage goes with a \emph{longer} life: the pictures record how long a sensor survived rather than forecast it.
 \end{abstract}
 
 % ---------------------------------------------------------------------------------------------
 \section{Introduction}
 
-\towrite{About one page.  Suggested order: (a) why electrochemical migration (ECM) matters for electronics
-reliability and what the IDC test measures; (b) why the time to failure is hard to predict (it spans
-orders of magnitude and depends on voltage, contamination, surface finish); (c) what pictures could add
-(dendrites and residues are visible) and what has been done before (cite); (d) the question of this project in one
-sentence and how it is evaluated (held-out boards, dummy and positive control); (e) a road map of the report.}
+Electrochemical migration is a common failure mode of printed electronics in humid or contaminated service: under a bias,
+metal dissolves at the anode, migrates through a water film and is reduced at the cathode, where it grows dendrites that
+eventually bridge the conductors and short them.  Interdigitated sensors (IDCs), two interleaved combs of fingers, are the
+standard test vehicle: a sensor is biased in a liquid and its current is logged until it fails.  The time to failure is
+hard to predict.  In our data it spans from about 10\,s to more than an hour, and it depends on the bias, the
+contamination in the liquid and the surface finish of the conductors.
+
+The damage that causes the failure is visible.  Dendrites, deposits in the gaps and corroded fingers show up on a scan of
+the tested sensor, so a picture could carry information the electrical log does not: where the damage is, what kind it is
+and how much there is.  Pretrained vision models such as DINOv2~\cite{oquab2023} describe image patches well enough to
+separate materials without labelled training pictures, which matters here because no hand-labelled damage maps exist.
+
+This project asks how much measured damage tells about a sensor's time to failure.  It builds a reproducible pipeline
+from raw files to report, segments every exposed sensor at full resolution with two methods (a colour rule and DINOv2),
+turns each map into two numbers (the share of gaps covered with deposit and of fingers corroded), and fits a small model
+from those numbers, with and without the test conditions, to the time to failure.  Models are compared by
+cross-validation on the training boards and scored once on boards that were never used for fitting, next to a dummy
+(negative control), a positive control that leaks the answer, a model that knows only the board type, and the first
+version of this project, a neural network on 32$\times$32 copies of the pictures.  Section~2 describes the data,
+the segmentation and the models, Section~3 the results, and Section~4 what they do and do not show.
 
 % ---------------------------------------------------------------------------------------------
 \section{Methods}
@@ -54,8 +75,15 @@ template per board type) and after testing (the newest scan of each board is use
 database (one row per board, sensor, test, curve file and scan, with SHA-256 fingerprints), which is rebuilt from the raw
 files by the pipeline described in the Reproducibility section.
 
-\towrite{Add the materials details a reader needs: substrate and trace finish, comb gap, how the liquid is held,
-the failure criterion (current threshold?), scanner and resolution.  Keep it short; cite the setup if published.}
+Four board types are tested: types 1 and 4 have bare copper fingers (on a yellow and on a green solder mask) and types 7
+and 10 an ENEPIG (electroless nickel, electroless palladium, immersion gold) finish.  Fingers and gaps are both 200\,\textmu m
+wide.  The boards are scanned on an Epson flatbed scanner at about 10\,\textmu m per pixel; the pristine templates are scanned
+at half that resolution and enlarged to match.
+
+Each board was suspended from a sample holder in a beaker of the test solution, with the edge connector held above the
+liquid and the four sensors submerged.  The bias was applied and the current through each sensor was logged against time
+(with LabVIEW for some boards).  A dendrite bridging the gap causes a sudden leakage-current spike, typically to about
+5\,mA; the time of that spike is the time to failure.
 
 \subsection{Samples, label and split}
 
@@ -67,22 +95,58 @@ mistake count the same at 10\,s as at 1\,h.
 All sensors of a board go to the same side of every split, because they share a scan, a liquid and a test day.  Boards
 are shuffled with a fixed seed (\Seed) within each board type.  The \emph{held-out test set} has \NTest\ sensors from
 \NBoardsTest\ boards (\PerSensor) and is opened only by the scoring step, after training.  The training file has
-\NTrainFile\ sensors from \NBoardsTrain\ boards in five cross-validation folds; fold \ValFold\ (\NCheck\ sensors, whole
-boards) is the \emph{check set} used to stop training, and the other \NLearned\ sensors are learned from.  Boards shared
-between training and test: \NBoardsShared.
+\NTrainFile\ sensors from \NBoardsTrain\ boards.  Boards shared between training and test: \NBoardsShared.
 
-\subsection{Model}
+\subsection{Segmentation: measuring the damage}
 
-The model is a shallow neural network: both pictures are shrunk to \Pixels$\times$\Pixels\ pixels and flattened, a one-hot
-sensor label (U1--U4) is appended, and every input is standardised with training statistics.  One hidden layer of \Hidden\
-ReLU units feeds one linear output ($\hat y$), \NWeights\ weights in total (a standard shallow network~\cite{prince2023}), trained on the mean squared error with
-Adam~\cite{kingma2015} (learning rate \LearningRate, weight decay \WeightDecay, batches of \Batch) for \Epochs\ epochs
-(\NSteps\ steps).  The weights from the epoch with the lowest check-set loss are kept (early stopping).
+Each exposed sensor is mapped, at full scan resolution, into four classes: substrate, clean finger, deposit in the gap and
+corroded finger (Fig.~\ref{fig:maps}).  Two methods are used; neither is trained on exposed pictures.
 
-\towrite{If you replace the baseline (e.g.\ DINOv3~\cite{simeoni2025} features with a small regression head), describe the
-final model here: input size and colour, which layers are frozen, the head, the loss, how settings were chosen (check set or
-cross-validation, never the test set), and why this model fits a data set of this size.  Keep the baseline as a sentence:
-it is the comparison that shows what the bigger model adds.}
+\textbf{Colour rule.}  The picture is converted to CIELAB colour.  The finger stripes are located by fitting their period
+and phase (fingers and gaps have equal width), with a small local shift allowed along the sensor.  The colours of clean
+finger and clean substrate come from the pristine template of the same board type (three-colour $k$-means, with the metal
+chosen by finish), and a pixel is called damaged when its colour is further from the clean colour of its stripe than the
+99th percentile of the template, plus a detector for small spots.  A band along each finger edge is ignored because
+scanner glare makes gold edges bright.
+
+\textbf{DINOv2.}  The pretrained DINOv2 ViT-S/14 model~\cite{oquab2023} (not fine-tuned) describes every 14$\times$14-pixel
+square of the picture, enlarged twice so that a square covers about 70\,\textmu m, with 384 numbers.  A logistic regression
+taught on the \NTemplates\ pristine templates separates finger from substrate squares, and a second small regression on
+the DINOv2 score and the pixel colour sharpens the boundary to pixel level.  On an exposed sensor, a square counts as
+damaged when it is unlike every clean square of its template (cosine similarity to the nearest template square below a
+cut-off set from the template itself, with a minimum of 0.20); it is a deposit if it lies in a gap and corrosion if it lies
+on a finger.
+
+\textbf{Damage numbers.}  For each sensor and each method two numbers are kept: the share of the gap area covered with
+deposit and the share of the finger area corroded.  Measuring all \NAll\ sensors takes about four hours on a laptop CPU;
+the results are stored in the repository so the rest of the pipeline reuses them.
+
+\subsection{Models}
+
+All models predict $y$ and are built from standard scikit-learn~\cite{pedregosa2011} parts.
+
+\textbf{Damage + test conditions (main).}  Inputs: the four damage numbers (colour rule and DINOv2, each $\log_{10}$ of
+the share plus 1\%, because shares range from 0.1\% to 100\%), the test voltage, the liquid (DI water, adipic or succinic
+acid) and the acid concentration, plus 0/1 columns for the board type and the sensor.  Model:
+\texttt{TransformedTargetRegressor(make\_pipeline(StandardScaler(), MLPRegressor(...)), transformer=StandardScaler())},
+one hidden layer of \Hidden\ units and weight penalty $\alpha=\Alpha$, fitted on the measured training sensors
+(\NDamageTrain).  Settings were not tuned.
+
+\textbf{Test conditions only (forecast).}  The same network on the voltage, liquid, acid concentration, board type and
+sensor: everything known \emph{before} a test starts.  \textbf{Damage + board type} drops the conditions instead.
+
+\textbf{Model comparison.}  Every model is also scored by 5-fold cross-validation on the training boards (whole boards per
+fold; ``CV $R^2$'' in Table~\ref{tab:main}), so models are compared without the held-out boards.  In a separate test,
+summary numbers of the capacitance--frequency and capacitance--voltage curves measured before the test, gradient boosting
+and a random forest did not improve the cross-validated score, so they are not part of the pipeline.
+
+\textbf{Single-method and no-picture comparisons.}  A ridge regression on the colour-rule numbers alone, one on the DINOv2
+numbers alone, and one on the board type and sensor alone, which shows how much the finish by itself explains.
+
+\textbf{Picture baseline.}  The first version of the project: both pictures shrunk to \Pixels$\times$\Pixels\ pixels and
+flattened, a one-hot sensor label appended, and the same scikit-learn network (\NWeights\ weights) with its built-in early
+stopping on 20\% of the training sensors.  Shrinking a 2\,cm sensor to 32 pixels leaves about 0.6\,mm per pixel, so the
+dendrites are averaged away; it is kept as the comparison.
 
 \subsection{Controls}
 
@@ -144,40 +208,85 @@ training sensor (grey scale, shown at the sensor's true aspect ratio; the model 
 \begin{figure}[tbp]
 \centering
 \includegraphics[width=\linewidth]{pairplot.pdf}
-\caption{Pair plot of the training sensors.  Voltage and acid concentration describe how a sensor was tested and are
-\emph{not} model inputs; the changed-pixel share and the darkening are simple rule-based numbers from the model's own input
-pictures.  Colour: liquid.}
+\caption{Pair plot of the training sensors.  Voltage and acid concentration describe how a sensor was tested (inputs of the
+test-conditions models, not of the picture baseline); the changed-pixel share and the darkening are simple rule-based
+numbers from the picture baseline's input pictures.  Colour: liquid.}
 \label{fig:pairplot}
 \end{figure}
 
-\subsection{Training}
+\subsection{Segmentation}
 
-Figure~\ref{fig:train} shows the loss on the learned-from samples and on the check set, in standardised units (1.0 = always
-predicting the mean).  The check-set loss was lowest at epoch \BestEpoch\ (\BestValLoss, against \DummyValLoss\ for the dummy);
-the training loss kept falling to \FinalTrainLoss\ by the last epoch, so later epochs fit the training boards more than they
-generalise to new boards.
+On the clean templates, each template was checked by a classifier taught on the others: DINOv2 put
+\PristineDinoMin--\PristineDinoMax\% of the squares on the right side (finger or substrate, balanced accuracy), and the
+pixel-level boundary reached at least \PristinePixelMin\%.  The colour rule alone reached \PristineColourMin--\PristineColourMax\%,
+lowest on the gold type~10 (\PristineColourTenMin--\PristineColourTenMax\%), whose fingers look dark with bright rims on
+the scanner (Fig.~\ref{fig:pristine}).  Taught without any template of a board type, DINOv2 reached \LotoDinoOne,
+\LotoDinoFour, \LotoDinoSeven\ and \LotoDinoTen\% on types 1, 4, 7 and 10 (colour: \LotoColourOne, \LotoColourFour,
+\LotoColourSeven, \LotoColourTen\%), so one clean template per finish is needed.
+
+Figure~\ref{fig:maps} shows both maps for 16 exposed sensors chosen across the range of failure times.  Clean-looking
+sensors stay almost clean in both maps.  On damaged gold sensors the two methods agree on the obvious crust (red in the
+last column), and DINOv2 also flags crust on type~10 fingers whose colour is close to the gold finish, which the colour
+rule misses.  DINOv2 works on 70\,\textmu m squares, so its maps are blocky, specks smaller than a square are missed, and
+heavily damaged sensors read close to 100\%.
+
+\begin{figure}[tbp]
+\centering
+\includegraphics[width=\linewidth]{check_maps_all.png}
+\caption{Finger (black) and substrate (yellow) found on the clean templates by the colour rule and by DINOv2, each template
+checked by a classifier taught on the others.}
+\label{fig:pristine}
+\end{figure}
+
+\begin{figure}[p]
+\centering
+\includegraphics[width=\linewidth,height=0.86\textheight,keepaspectratio]{maps.png}
+\caption{Sixteen exposed sensors.  Columns: scan; colour rule; DINOv2; both combined (red: both methods call it damage,
+green: colour rule only, blue: DINOv2 only); class map with red where both agree.  Classes: substrate yellow, clean
+finger black, deposit in gap magenta, corroded finger cyan.}
+\label{fig:maps}
+\end{figure}
+
+\subsection{Training of the picture baseline}
+
+Figure~\ref{fig:train} shows the error of the picture baseline on the training samples and on its check set (1.0 = always
+predicting the mean).  The check-set error was lowest at epoch \BestEpoch\ (\BestValLoss) while the training error kept
+falling to \FinalTrainLoss, so the network memorises the training pictures without finding much that carries over.
 
 \begin{figure}[tbp]
 \centering
 \includegraphics{training_curve.pdf}
-\caption{Training curve.  Solid: check set (whole boards held back from training); dotted: training samples; dashed: the
-dummy on the check set.  The weights from the marked epoch are kept.}
+\caption{Training curve of the picture baseline.  Solid: check set (20\% of the training sensors); dotted: training
+samples; dashed: guessing the average.  The weights from the marked epoch are kept.}
 \label{fig:train}
 \end{figure}
 
 \subsection{Held-out performance}
 
-Table~\ref{tab:main} gives the held-out scores of the model next to both controls.  \NShort\ of the \NTest\ test sensors
+Table~\ref{tab:main} gives the held-out scores of every model next to both controls.  \NShort\ of the \NTest\ test sensors
 lie below the training median.  \AucVerdict\  Figures~\ref{fig:roc}--\ref{fig:parity} show the ROC curves, the confusion
 matrices at the median cut-off, and predicted against true $y$.
 
+Figure~\ref{fig:damage} shows why the damage numbers work.  Across all sensors, damage and time to failure rise together
+(Spearman \RhoDamageColourAll\ for the colour rule and \RhoDamageDinoAll\ for DINOv2 on the training boards).  Within one
+board type the link is weak on copper (types 1 and 4: \RhoDamageDinoOne\ and \RhoDamageDinoFour\ for DINOv2) and
+present on gold (types 7 and 10: \RhoDamageDinoSeven\ and \RhoDamageDinoTen).
+
+\begin{figure}[tbp]
+\centering
+\includegraphics[width=\linewidth]{damage_vs_ttf.pdf}
+\caption{Measured damage against time to failure for every sensor, coloured by board type.}
+\label{fig:damage}
+\end{figure}
+
 \begin{table}[tbp]
 \centering
-\small
-\setlength{\tabcolsep}{4pt}
+\footnotesize
+\setlength{\tabcolsep}{3pt}
 \metricstable
-\caption{Held-out test scores (\NTest\ sensors, \NBoardsTest\ boards).  Typical miss $=10^{\mathrm{MAE}}$; bal.\ acc.\ =
-balanced accuracy at the training-median cut-off; intervals from \NBoot\ board-bootstrap draws.}
+\caption{Scores of every model.  CV $R^2$: 5-fold cross-validation on the training boards (used to compare models);
+all other columns: held-out test set (\NTest\ sensors, \NBoardsTest\ boards).  Typical miss $=10^{\mathrm{MAE}}$; bal.\
+acc.\ = balanced accuracy at the training-median cut-off; intervals from \NBoot\ board-bootstrap draws.}
 \label{tab:main}
 \end{table}
 
@@ -214,9 +323,9 @@ current log).}
 \label{fig:parity}
 \end{figure}
 
-\subsection{What the model uses}
+\subsection{What the picture baseline uses}
 
-Figure~\ref{fig:umap} shows the UMAP of the model's internal values, coloured by $y$ (left) and by the test voltage (right),
+Figure~\ref{fig:umap} shows the UMAP of the picture baseline's internal values, coloured by $y$ (left) and by the test voltage (right),
 which the model never receives.  Figure~\ref{fig:attribution} shows attribution maps for \NAttribution\ held-out sensors that
 span the range of failure times.
 
@@ -239,26 +348,42 @@ there shortened the predicted life; blue: lengthened it).  One colour scale for 
 % ---------------------------------------------------------------------------------------------
 \section{Discussion}
 
-\towrite{1--2 pages.  Questions worth answering, each with the figure or number that answers it:
-\begin{itemize}
-\item \emph{Does the model beat the dummy, and is the gap larger than the uncertainty?}  Compare Table~\ref{tab:main} and the
-      intervals; say what an AUC of \AucModel\ means in practice (Fig.~\ref{fig:confusion}).
-\item \emph{Is the model reading degradation or test conditions?}  \VoltageNote\  Does the UMAP group by voltage
-      (Fig.~\ref{fig:umap})?
-\item \emph{Cause and effect in time.}  The exposed scan is taken \emph{after} failure.  \ChangeNote\  Is the model
-      predicting, or reading how long the sensor sat in the liquid?  What data would make it a true early-warning model
-      (time-lapse pictures before failure from the rebuilt rig)?
-\item \emph{Attribution maps.}  Are the red/blue regions on the comb gaps where dendrites grow, or on labels, edges and
-      background (Fig.~\ref{fig:attribution})?  The pristine layer is a template from another board, so part of any
-      difference is board-to-board variation.
-\item \emph{Limits.}  \NBoardsTest\ test boards; grey scale; \Pixels$\times$\Pixels\ squeezed input; single check fold;
-      the label is when the logger stopped.
-\end{itemize}}
+\textbf{The test conditions explain most of the lifetime.}  Voltage, liquid, acid concentration and finish alone reach a
+cross-validated $R^2$ of \CvRsqCond\ (held-out \RsqCond), far above the board type alone (\CvRsqType).  This is a true
+forecast, since all of it is known before the test.  Adding the measured damage improves the held-out score (\RsqDamage\
+\RsqIntDamage, AUC \AucDamage) but not the cross-validated one (\CvRsqDamage), so its added value is real only within the
+uncertainty of \NBoardsTest\ test boards.
+
+\textbf{Measured damage beats the pictures.}  Without the conditions, the measured damage with the board type reaches
+$R^2$ \RsqDamageType\ \RsqIntDamageType, against \RsqModel\ for the 32$\times$32 picture baseline: measuring the damage at
+full resolution and then fitting a small model is what turns the pictures into something useful, while squeezing them to
+32 pixels loses the dendrites.  DINOv2 alone (AUC \AucDino) does at least as well as the colour rule alone (AUC
+\AucColour), but their intervals overlap, so this data set cannot rank them.
+
+\textbf{The scan records how long the sensor survived; it does not yet forecast.}  Damage goes up with the time to failure.
+The exposed scan is taken only after the test, so a sensor that lasted longer sat in the liquid longer and grew more
+damage.  The pictures therefore act as a record of how long the sensor ran, which is also why the damage model scores
+close to the positive control.  To predict failure \emph{before} it happens, the same sensor must be imaged during the
+test: before-and-after scans of the same board, and time-lapse pictures on the rebuilt rig.
+
+\textbf{Limits.}  There are \NBoardsTest\ test boards, and sensors on one board fail at similar times, so the intervals are
+wide.  No damage map was labelled by hand: the maps were checked on the clean templates and by eye on 16 exposed sensors,
+and the colour rule's settings (edge band, spot detector) were chosen while looking at those sensors.  DINOv2 squares
+are 70\,\textmu m, so small specks are missed and heavy damage saturates.  The scanner's glare on gold and a one-sided
+shadow along the copper fingers of type~4 (also present on the clean template) limit what any method can see.
+
+\textbf{Next steps.}  A camera with diffuse or cross-polarised lighting and a colour card in every picture; before-and-after
+and time-lapse pictures of the same sensors; a small decoder trained on the maps where both methods agree, to give DINOv2
+pixel-level output; and a larger DINOv2 or fine-tuning on a GPU cluster.
 
 \section{Conclusion}
 
-\towrite{One paragraph: what was built, the held-out result next to the controls, the main caveat, and the next step
-(e.g.\ DINOv3 features or segmentation of dendrites on time-lapse pictures).}
+A reproducible pipeline turns raw scans, logs and a test list into a database, full-resolution damage maps of every
+sensor, and models from measured damage and test conditions to time to failure.  The test conditions alone forecast the
+time to failure well (cross-validated $R^2$ \CvRsqCond); adding the measured damage reaches $R^2$ \RsqDamage\ and AUC
+\AucDamage\ on held-out boards, far above a network on shrunken pictures.  Because the scan is taken after failure, the
+damage records how long the sensor survived rather than forecasting it; imaging the same sensors during the test is the
+step that would let the pictures add to the forecast.
 
 % ---------------------------------------------------------------------------------------------
 \section*{Reproducibility}
@@ -266,20 +391,22 @@ there shortened the predicted life; blue: lengthened it).  One colour scale for 
 Everything in this report is produced by one command, \texttt{just}, from the raw files in the repository: \texttt{just}
 builds the container (Containerfile, pinned packages in \texttt{uv.lock}) and runs \texttt{make}, which rebuilds only what
 changed along the chain: raw files $\rightarrow$ DuckDB database $\rightarrow$ tensors (safetensors files)
-$\rightarrow$ trained model $\rightarrow$ result files (\texttt{results/*.json}) $\rightarrow$ figures and number macros
-$\rightarrow$ this PDF.  No number or figure in the report is typed in by hand.
+$\rightarrow$ models (fitted on the measured damage stored in \texttt{results/dino/}) $\rightarrow$ result files (\texttt{results/*.json}) $\rightarrow$ figures and number macros
+$\rightarrow$ this PDF.  No number or figure in the report is typed in by hand.  The slow segmentation step (about four hours) is re-run with
+\texttt{just dino}; its outputs are committed so \texttt{just} does not repeat it.
 \texttt{just check} verifies the split, both controls, the figures and that the report matches the result files.
 
 % ---------------------------------------------------------------------------------------------
 \begin{thebibliography}{9}\small
-\bibitem{kingma2015} D.~P. Kingma and J.~Ba, ``Adam: A method for stochastic optimization,'' in \emph{Proc.\ ICLR}, 2015.
-  arXiv:1412.6980.
 \bibitem{lundberg2017} S.~M. Lundberg and S.-I. Lee, ``A unified approach to interpreting model predictions,'' in
   \emph{Advances in Neural Information Processing Systems 30}, 2017.
+\bibitem{oquab2023} M.~Oquab \emph{et al.}, ``DINOv2: Learning robust visual features without supervision,''
+  \emph{Transactions on Machine Learning Research}, 2024.  arXiv:2304.07193.
+\bibitem{pedregosa2011} F.~Pedregosa \emph{et al.}, ``Scikit-learn: Machine learning in Python,'' \emph{Journal of Machine
+  Learning Research}, vol.~12, pp.~2825--2830, 2011.
 \bibitem{mcinnes2018} L.~McInnes, J.~Healy, and J.~Melville, ``UMAP: Uniform manifold approximation and projection for
   dimension reduction,'' arXiv:1802.03426, 2018.
 \bibitem{prince2023} S.~J.~D. Prince, \emph{Understanding Deep Learning}. MIT Press, 2023.
-\bibitem{simeoni2025} O.~Sim\'eoni \emph{et al.}, ``DINOv3,'' arXiv:2508.10104, 2025.
 \bibitem{zeiler2014} M.~D. Zeiler and R.~Fergus, ``Visualizing and understanding convolutional networks,'' in
   \emph{Proc.\ ECCV}, 2014.
 \end{thebibliography}

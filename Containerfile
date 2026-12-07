@@ -18,4 +18,4 @@ WORKDIR /work
 COPY pyproject.toml uv.lock ./
 RUN uv sync --no-install-project
 # Fails here, early and clearly, if uv.lock is missing a package (run `uv lock` after editing pyproject.toml).
-RUN /opt/venv/bin/python -c "import matplotlib.pyplot, seaborn, umap, safetensors, duckdb, cv2, torch; print('packages ok')"
+RUN /opt/venv/bin/python -c "import matplotlib.pyplot, seaborn, sklearn, scipy, joblib, umap, safetensors, duckdb, cv2, torch; print('packages ok')"

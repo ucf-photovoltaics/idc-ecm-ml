@@ -6,7 +6,7 @@ Runs after training, next to scoring, and asks two questions.  Nothing here chan
 
 1. UMAP map ("what does the model think is similar?").
    Every sample (training and held-out) goes through the model, and we keep what the model
-   computes just before its final answer (`embed`; for the baseline, its HIDDEN numbers).  UMAP
+   computes just before its final answer (its HIDDEN numbers, model.hidden_values).  UMAP
    squeezes those many numbers into 2 per sample, keeping samples that the model treats alike
    close together.  The figure colours the dots by time to failure and by test voltage: if dots
    group by VOLTAGE more than by time to failure, the model has mostly learned how a sensor was
@@ -28,12 +28,13 @@ import json
 import os
 
 import cv2
+import joblib
 import numpy as np
 
 from conditions import conditions_for, load_conditions
 from data_io import load_split, read_pictures
 from evaluate import dump
-from model import PIXELS, SEED, Baseline
+from model import PIXELS, SEED, hidden_values, inputs
 
 TRAIN, EVAL, OUT = "data/inputs/train.safetensors", "data/inputs/eval.safetensors", "results/analysis.json"
 UMAP_NEIGHBOURS = 15     # how many neighbours UMAP keeps together (bigger = more global picture)
@@ -44,10 +45,8 @@ SHOW = 240                         # longest side, in pixels, of the pictures st
 
 
 def features(model, data):
-    """What the model computes before its answer; the flattened pictures if it offers nothing."""
-    if hasattr(model, "embed"):
-        return np.asarray(model.embed(data["x"], data["sensor"]), np.float64)
-    return data["x"].reshape(len(data["x"]), -1).astype(np.float64)
+    """What the model computes just before its answer: the hidden-layer numbers."""
+    return hidden_values(model, inputs(data["x"], data["sensor"]))
 
 
 def umap_coordinates(z_train, z_test):
@@ -71,8 +70,8 @@ def occlusion_map(model, x, sensor):
             v[1, r:r + PATCH, c:c + PATCH] = x[0, r:r + PATCH, c:c + PATCH]
             variants.append(v)
             boxes.append((r, c))
-    base = float(model.predict(x[None], np.array([sensor]))[0])
-    cleaned = model.predict(np.stack(variants), np.full(len(variants), sensor))
+    base = float(model.predict(inputs(x[None], np.array([sensor])))[0])
+    cleaned = model.predict(inputs(np.stack(variants), np.full(len(variants), sensor)))
     total, count = np.zeros((p, p)), np.zeros((p, p))
     for (r, c), g in zip(boxes, cleaned):
         total[r:r + PATCH, c:c + PATCH] += base - g
@@ -87,7 +86,7 @@ def shrink_for_figure(picture):
 
 
 def main():
-    model = Baseline.load("build/model/model.npz")
+    model = joblib.load("build/model/model.joblib")
     train, test = load_split(TRAIN, pixels=PIXELS), load_split(EVAL, pixels=PIXELS)
     table = load_conditions()
     z_train, z_test = features(model, train), features(model, test)
@@ -114,7 +113,7 @@ def main():
               f"guess {guess:.2f}, strongest square {np.abs(effect).max():.3f} log10 ms", flush=True)
 
     dump({"umap": {"n_neighbours": UMAP_NEIGHBOURS, "min_dist": UMAP_MIN_DIST, "seed": SEED,
-                   "features": "output of model.embed()" if hasattr(model, "embed") else "the flattened pictures",
+                   "features": "hidden-layer values of the picture baseline",
                    "n_features": n_features, "points": points},
           "attribution": {"method": "occlusion: exposed square replaced by the pristine square",
                           "patch": PATCH, "step": STEP, "pixels": PIXELS, "examples": examples}}, OUT)
